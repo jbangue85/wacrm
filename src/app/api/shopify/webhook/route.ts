@@ -7,6 +7,7 @@ export const runtime = 'nodejs'
 const MAX_BODY_BYTES = 1024 * 1024
 const ORDER_GID = /^gid:\/\/shopify\/Order\/[1-9][0-9]{0,19}$/
 const INTERNATIONAL_PHONE = /^\+[1-9][0-9]{6,14}$/
+const SHOPIFY_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)(?:\.(\d+))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i
 
 // A declared size can reject early, but only counting streamed bytes enforces the limit.
 async function readBody(request: Request): Promise<Buffer | null> {
@@ -43,6 +44,22 @@ function normalizePhone(candidate: unknown): string | null {
   return INTERNATIONAL_PHONE.test(phone) ? phone : null
 }
 
+function parseShopifyCreatedAt(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const parts = SHOPIFY_TIMESTAMP.exec(value)
+  if (!parts) return null
+  const [, date, time, fraction = '', zone] = parts
+
+  // Date can roll impossible days into the next month; check the local date before applying the offset.
+  const midnight = new Date(`${date}T00:00:00Z`)
+  if (date.startsWith('0000') || !Number.isFinite(midnight.getTime()) || !midnight.toISOString().startsWith(date)) return null
+
+  const utc = new Date(`${date}T${time}${zone.toUpperCase()}`).toISOString()
+  if (utc[0] === '+' || utc.startsWith('0000')) return null
+  // Keep PostgreSQL's microsecond precision without rounding the creation time forward.
+  return `${utc.slice(0, 19)}.${fraction.slice(0, 6).padEnd(3, '0')}Z`
+}
+
 function parseOrder(body: Buffer) {
   const order: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body))
   if (!isObject(order)) return null
@@ -55,7 +72,7 @@ function parseOrder(body: Buffer) {
 
   const shipping = isObject(order.shipping_address) ? order.shipping_address.phone : null
   const phone = normalizePhone(order.phone ?? shipping)
-  return { id, name, gateways, phone }
+  return { id, name, gateways, phone, createdAt: order.created_at }
 }
 
 const accepted = () => Response.json({ ok: true })
@@ -119,6 +136,7 @@ export async function POST(request: Request) {
       shop_domain: config.shop,
       shopify_order_id: order.id,
       order_reference: order.name,
+      shopify_created_at: parseShopifyCreatedAt(order.createdAt),
       phone: order.phone,
       status: order.phone ? 'pending' : 'uncontactable',
     }, { onConflict: 'account_id,shop_domain,shopify_order_id', ignoreDuplicates: true })

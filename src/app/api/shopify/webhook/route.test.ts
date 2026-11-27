@@ -17,6 +17,8 @@ const otherGateway = 'Pago contra entrega'
 const shop = 'orders-fixture.myshopify.com'
 const account = '11111111-2222-4333-8444-555555555555'
 const gateway = 'Cash on Delivery (COD)'
+const upstreamCreatedAt = '2024-02-29T23:45:12.123456-05:00'
+const upstreamCreatedAtUtc = '2024-03-01T04:45:12.123456Z'
 const order = {
   admin_graphql_api_id: 'gid://shopify/Order/9007199254740993',
   name: '#1001',
@@ -29,6 +31,7 @@ const record = {
   shop_domain: shop,
   shopify_order_id: order.admin_graphql_api_id,
   order_reference: order.name,
+  shopify_created_at: null as string | null,
   phone: order.phone,
   status: 'pending',
 }
@@ -111,6 +114,27 @@ describe('POST /api/shopify/webhook', () => {
     expect(upsert).toHaveBeenCalledExactlyOnceWith(record, conflict)
   })
 
+  it('stores the signed Shopify creation time as UTC, not receipt time', async () => {
+    await respond(signed(JSON.stringify({ ...order, created_at: upstreamCreatedAt })), 200, { ok: true })
+    expect(upsert).toHaveBeenCalledExactlyOnceWith({ ...record, shopify_created_at: upstreamCreatedAtUtc }, conflict)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    undefined, null, 1709240712,
+    '2024-02-29T23:45:12', // no timezone
+    '2024-02-29 23:45:12Z', // no T separator
+    '2024-02-29T23:45:12Z\n', // trailing whitespace
+    '2023-02-29T23:45:12Z', // not a leap year
+    '2024-04-31T23:45:12-05:00', // would roll into May
+    '2024-02-29T24:00:00Z', // would roll over to the next day
+    '2024-02-29T23:45:12+01:60', // invalid offset
+  ])('records null without rejecting a missing or malformed creation time: %j', async (created_at) => {
+    await respond(signed(JSON.stringify({ ...order, created_at })), 200, { ok: true })
+    expect(upsert).toHaveBeenCalledExactlyOnceWith(record, conflict)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['legacy', { ...first, cod_gateway: null, app_secret_ciphertext: null, app_secret_fingerprint: null }],
     ['legacy ciphertext format', { ...first, app_secret_ciphertext: `${'0'.repeat(32)}:${'0'.repeat(64)}` }],
@@ -175,7 +199,7 @@ describe('POST /api/shopify/webhook', () => {
     ['x-shopify-shop-domain', shop.toUpperCase()],
     ['x-shopify-topic', 'orders/updated'],
   ])('does not persist unauthorized deliveries: %s = %s', async (header, value) => {
-    await respond(signed(JSON.stringify(order), { [header]: value }), 401, {
+    await respond(signed(JSON.stringify({ ...order, created_at: upstreamCreatedAt }), { [header]: value }), 401, {
       error: 'Unauthorized',
     })
     noWrite()
@@ -200,7 +224,7 @@ describe('POST /api/shopify/webhook', () => {
   it.each([['manual'], ['card'], [gateway, 'card'], [gateway.toLowerCase()], []].map((gateways) => ({ gateways })))(
     'acknowledges but ignores non-COD or ambiguous payment: $gateways',
     async ({ gateways }) => {
-      await respond(signed(JSON.stringify({ ...order, payment_gateway_names: gateways })), 200, { ok: true })
+      await respond(signed(JSON.stringify({ ...order, payment_gateway_names: gateways, created_at: upstreamCreatedAt })), 200, { ok: true })
       noWrite()
     },
   )
@@ -236,11 +260,12 @@ describe('POST /api/shopify/webhook', () => {
       return { error: null }
     })
     await Promise.all([
-      respond(signed(JSON.stringify(order)), 200, { ok: true }),
-      respond(signed(JSON.stringify({ ...order, phone: '+573009876543' })), 200, { ok: true }),
+      respond(signed(JSON.stringify({ ...order, created_at: upstreamCreatedAt })), 200, { ok: true }),
+      respond(signed(JSON.stringify({ ...order, phone: '+573009876543', created_at: '2024-03-01T23:45:12Z' })), 200, { ok: true }),
     ])
     expect(upsert).toHaveBeenCalledTimes(2)
-    expect([...rows.values()]).toEqual([record])
+    expect([...rows.values()]).toEqual([{ ...record, shopify_created_at: upstreamCreatedAtUtc }])
+    expect(console.error).not.toHaveBeenCalled()
   })
 
   it('returns a retryable response without disclosing DB errors', async () => {
