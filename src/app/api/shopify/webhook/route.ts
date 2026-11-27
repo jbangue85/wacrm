@@ -1,28 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
+import { openInstallation, SHOP_DOMAIN } from '@/lib/shopify/installation'
 
 export const runtime = 'nodejs'
 
 const MAX_BODY_BYTES = 1024 * 1024
-const SHOP_DOMAIN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const ORDER_GID = /^gid:\/\/shopify\/Order\/[1-9][0-9]{0,19}$/
 const INTERNATIONAL_PHONE = /^\+[1-9][0-9]{6,14}$/
-
-function installation() {
-  const secret = process.env.SHOPIFY_APP_SECRET
-  const shop = process.env.SHOPIFY_SHOP_DOMAIN
-  const account = process.env.SHOPIFY_CRM_ACCOUNT_ID
-  const gateway = process.env.SHOPIFY_COD_GATEWAY
-  if (
-    !secret || secret !== secret.trim() ||
-    !shop || !SHOP_DOMAIN.test(shop) ||
-    !account || !UUID.test(account) ||
-    !gateway || gateway !== gateway.trim() || gateway.length > 128 ||
-    gateway.toLowerCase() === 'manual'
-  ) return null
-  return { secret, shop, account, gateway }
-}
 
 // A declared size can reject early, but only counting streamed bytes enforces the limit.
 async function readBody(request: Request): Promise<Buffer | null> {
@@ -80,12 +64,10 @@ const unauthorized = () => Response.json({ error: 'Unauthorized' }, { status: 40
 const unavailable = () => Response.json({ error: 'Order intake unavailable' }, { status: 503 })
 
 export async function POST(request: Request) {
-  const config = installation()
-  if (!config) return Response.json({ error: 'Webhook not configured' }, { status: 503 })
-
+  const shop = request.headers.get('x-shopify-shop-domain')
   const supplied = request.headers.get('x-shopify-hmac-sha256')
   if (
-    request.headers.get('x-shopify-shop-domain') !== config.shop ||
+    !shop || !SHOP_DOMAIN.test(shop) ||
     request.headers.get('x-shopify-topic') !== 'orders/create' ||
     !supplied || !/^[A-Za-z0-9+/]{43}=$/.test(supplied)
   ) return unauthorized()
@@ -97,6 +79,27 @@ export async function POST(request: Request) {
     return invalid()
   }
   if (!body) return Response.json({ error: 'Payload too large' }, { status: 413 })
+
+  // The header only selects a candidate; Shopify signs the body, not the header.
+  let db: ReturnType<typeof supabaseAdmin>
+  let config: ReturnType<typeof openInstallation>
+  try {
+    db = supabaseAdmin()
+    const { data: binding, error } = await db.from('shopify_cod_installations')
+      .select('account_id, shop_domain, cod_gateway, app_secret_ciphertext, app_secret_fingerprint')
+      .match({ shop_domain: shop })
+      .maybeSingle()
+    if (error) throw error
+    if (!binding) return unauthorized()
+    config = openInstallation(binding, shop)
+  } catch {
+    console.error('[shopify webhook] Installation lookup failed')
+    return unavailable()
+  }
+  if (!config) {
+    console.error('[shopify webhook] Unusable installation')
+    return unauthorized()
+  }
 
   const expected = createHmac('sha256', config.secret).update(body).digest('base64')
   if (!timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return unauthorized()
@@ -111,13 +114,6 @@ export async function POST(request: Request) {
   if (order.gateways.length !== 1 || order.gateways[0] !== config.gateway) return accepted()
 
   try {
-    const db = supabaseAdmin()
-    const { data: binding, error: bindingError } = await db.from('shopify_cod_installations')
-      .select('shop_domain')
-      .match({ account_id: config.account, shop_domain: config.shop })
-      .maybeSingle()
-    if (bindingError || !binding) return unavailable()
-
     const { error } = await db.from('shopify_cod_orders').upsert({
       account_id: config.account,
       shop_domain: config.shop,
@@ -126,8 +122,9 @@ export async function POST(request: Request) {
       phone: order.phone,
       status: order.phone ? 'pending' : 'uncontactable',
     }, { onConflict: 'account_id,shop_domain,shopify_order_id', ignoreDuplicates: true })
-    if (error) return unavailable()
+    if (error) throw error
   } catch {
+    console.error('[shopify webhook] Order write failed')
     return unavailable()
   }
   return accepted()

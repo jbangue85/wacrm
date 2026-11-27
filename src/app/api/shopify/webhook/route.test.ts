@@ -1,4 +1,6 @@
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
+import { prepareInstallation } from '@/lib/shopify/installation'
+import { encrypt } from '@/lib/whatsapp/encryption'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from './route'
 
@@ -7,7 +9,11 @@ const { from, select, match, maybeSingle, upsert } = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/automations/admin-client', () => ({ supabaseAdmin: () => ({ from }) }))
 
-const secret = 'fixture-app-secret'
+const secret = 'fixture-not-live-0170b72394ae48e2'
+const otherSecret = 'fixture-not-live-9db5bc5187989a3f'
+const otherShop = 'other-fixture.myshopify.com'
+const otherAccount = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+const otherGateway = 'Pago contra entrega'
 const shop = 'orders-fixture.myshopify.com'
 const account = '11111111-2222-4333-8444-555555555555'
 const gateway = 'Cash on Delivery (COD)'
@@ -31,13 +37,13 @@ const conflict = {
   ignoreDuplicates: true,
 }
 
-function signed(raw: string, overrides: Record<string, string> = {}) {
+function signed(raw: string, overrides: Record<string, string> = {}, signer = secret) {
   return new Request('https://example.test/api/shopify/webhook', {
     method: 'POST',
     body: raw,
     headers: {
       'content-type': 'application/json',
-      'x-shopify-hmac-sha256': createHmac('sha256', secret).update(raw).digest('base64'),
+      'x-shopify-hmac-sha256': createHmac('sha256', signer).update(raw).digest('base64'),
       'x-shopify-shop-domain': shop,
       'x-shopify-topic': 'orders/create',
       ...overrides,
@@ -52,74 +58,120 @@ async function respond(request: Request, status: number, body: unknown) {
 }
 
 function noWrite() {
-  expect(from).not.toHaveBeenCalled()
   expect(upsert).not.toHaveBeenCalled()
+  expect(from.mock.calls.every(([table]) => table === 'shopify_cod_installations')).toBe(true)
 }
 
-function mockBinding(binding: { account_id: string; shop_domain: string } | null) {
-  maybeSingle.mockReset().mockImplementation(async () => ({
-    data: binding && Object.entries(match.mock.lastCall?.[0] ?? {})
-      .every(([key, value]) => binding[key as keyof typeof binding] === value)
-      ? { shop_domain: binding.shop_domain } : null,
-    error: null,
-  }))
+function binding(accountId: string, domain: string, gateway: string, secret: string) {
+  const context = JSON.stringify(['shopify-cod-v1', accountId, domain])
+  return {
+    account_id: accountId, shop_domain: domain, cod_gateway: gateway,
+    app_secret_ciphertext: encrypt(`${context}\n${secret}`),
+    app_secret_fingerprint: createHash('sha256').update(secret).digest('hex'),
+  }
+}
+
+const first = binding(account, shop, gateway, secret)
+const second = {
+  account_id: otherAccount,
+  shop_domain: otherShop,
+  ...prepareInstallation(otherAccount, otherShop, otherGateway, otherSecret),
 }
 
 describe('POST /api/shopify/webhook', () => {
   beforeEach(() => {
-    vi.stubEnv('SHOPIFY_APP_SECRET', secret)
-    vi.stubEnv('SHOPIFY_SHOP_DOMAIN', shop)
-    vi.stubEnv('SHOPIFY_CRM_ACCOUNT_ID', account)
-    vi.stubEnv('SHOPIFY_COD_GATEWAY', gateway)
+    vi.stubEnv('SHOPIFY_APP_SECRET', '')
+    vi.stubEnv('SHOPIFY_SHOP_DOMAIN', '')
+    vi.stubEnv('SHOPIFY_CRM_ACCOUNT_ID', '')
+    vi.stubEnv('SHOPIFY_COD_GATEWAY', '')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
     from.mockImplementation((table) => table === 'shopify_cod_installations' ? { select } : { upsert })
     select.mockReturnValue({ match })
     match.mockReturnValue({ maybeSingle })
-    mockBinding({ account_id: account, shop_domain: shop })
+    maybeSingle.mockReset().mockImplementation(async () => ({
+      data: [first, second].find(({ shop_domain }) => shop_domain === match.mock.lastCall?.[0].shop_domain) ?? null,
+      error: null,
+    }))
     upsert.mockReset().mockResolvedValue({ error: null })
   })
 
-  afterEach(() => vi.unstubAllEnvs())
+  afterEach(() => {
+    expect(console.warn).not.toHaveBeenCalled()
+    expect(console.log).not.toHaveBeenCalled()
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+  })
 
   it('authenticates the exact bytes and persists only the account-scoped order fields', async () => {
     await respond(signed(`\n${JSON.stringify(order, null, 2)}\n`), 200, { ok: true })
     expect(from.mock.calls).toEqual([['shopify_cod_installations'], ['shopify_cod_orders']])
-    expect(match).toHaveBeenCalledExactlyOnceWith({ account_id: account, shop_domain: shop })
+    expect(match).toHaveBeenCalledExactlyOnceWith({ shop_domain: shop })
     expect(upsert).toHaveBeenCalledExactlyOnceWith(record, conflict)
   })
 
   it.each([
-    ['missing', null],
-    ['different account', { account_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', shop_domain: shop }],
-    ['different shop', { account_id: account, shop_domain: 'another-shop.myshopify.com' }],
-  ] as const)('refuses COD intake with a %s binding', async (_, binding) => {
-    mockBinding(binding)
-    await respond(signed(JSON.stringify(order)), 503, { error: 'Order intake unavailable' })
-    expect(from).toHaveBeenCalledExactlyOnceWith('shopify_cod_installations')
-    expect(upsert).not.toHaveBeenCalled()
+    ['legacy', { ...first, cod_gateway: null, app_secret_ciphertext: null, app_secret_fingerprint: null }],
+    ['legacy ciphertext format', { ...first, app_secret_ciphertext: `${'0'.repeat(32)}:${'0'.repeat(64)}` }],
+    ['tampered ciphertext tag', { ...first, app_secret_ciphertext: `${first.app_secret_ciphertext.slice(0, -1)}${first.app_secret_ciphertext.endsWith('0') ? '1' : '0'}` }],
+    ['wrong account for the ciphertext', { ...first, account_id: otherAccount }],
+    ['mismatched fingerprint', { ...first, app_secret_fingerprint: second.app_secret_fingerprint }],
+    ['invalid gateway', { ...first, cod_gateway: 'manual' }],
+  ] as const)('refuses COD intake with an unusable binding: %s', async (_, row) => {
+    maybeSingle.mockResolvedValue({ data: row, error: null })
+    await respond(signed(JSON.stringify(order)), 401, { error: 'Unauthorized' })
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('[shopify webhook] Unusable installation')
+    noWrite()
   })
+
+  it('authenticates each company independently with its own gateway and keeps duplicate IDs tenant-scoped', async () => {
+    const rows = new Map<string, typeof record>()
+    upsert.mockImplementation(async (row: typeof record, options: typeof conflict) => {
+      expect(options).toEqual(conflict)
+      const key = [row.account_id, row.shop_domain, row.shopify_order_id].join('/')
+      if (!rows.has(key)) rows.set(key, row)
+      return { error: null }
+    })
+    const signOther = (patch = {}) => signed(JSON.stringify({
+      ...order, payment_gateway_names: [otherGateway], account_id: account, shop_domain: shop, ...patch,
+    }), { 'x-shopify-shop-domain': otherShop }, otherSecret)
+    await respond(signed(JSON.stringify(order)), 200, { ok: true })
+    await respond(signOther(), 200, { ok: true })
+    await respond(signOther({ phone: '+573009876543' }), 200, { ok: true })
+    await respond(signOther({ payment_gateway_names: [gateway] }), 200, { ok: true })
+    // The same secret has the same unique DB key even when encrypted for a different binding.
+    expect(prepareInstallation(otherAccount, otherShop, otherGateway, secret).app_secret_fingerprint)
+      .toBe(first.app_secret_fingerprint)
+    expect(match.mock.calls).toEqual([
+      [{ shop_domain: shop }], [{ shop_domain: otherShop }],
+      [{ shop_domain: otherShop }], [{ shop_domain: otherShop }],
+    ])
+    expect(upsert).toHaveBeenCalledTimes(3)
+    expect([...rows.values()]).toEqual([record, { ...record, account_id: otherAccount, shop_domain: otherShop }])
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it.each([otherShop, 'unknown-shop.myshopify.com'])(
+    'rejects an unsigned shop header change to %s without parsing the body or modifying storage', async (domain) => {
+      await respond(signed('{', { 'x-shopify-shop-domain': domain }), 401, { error: 'Unauthorized' })
+      expect(match).toHaveBeenCalledExactlyOnceWith({ shop_domain: domain })
+      expect(console.error).not.toHaveBeenCalled()
+      noWrite()
+    },
+  )
 
   it('returns a retryable response without disclosing binding read errors', async () => {
     maybeSingle.mockResolvedValue({ data: null, error: { message: 'private details' } })
     await respond(signed(JSON.stringify(order)), 503, { error: 'Order intake unavailable' })
     expect(from).toHaveBeenCalledExactlyOnceWith('shopify_cod_installations')
-    expect(upsert).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    ['SHOPIFY_APP_SECRET', ''],
-    ['SHOPIFY_SHOP_DOMAIN', 'https://orders-fixture.myshopify.com'],
-    ['SHOPIFY_CRM_ACCOUNT_ID', 'not-a-uuid'],
-    ['SHOPIFY_COD_GATEWAY', 'manual'],
-  ])('fails closed for invalid configuration: %s', async (key, value) => {
-    vi.stubEnv(key, value)
-    await respond(signed(JSON.stringify(order)), 503, { error: 'Webhook not configured' })
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('[shopify webhook] Installation lookup failed')
     noWrite()
   })
 
   it.each([
     ['x-shopify-hmac-sha256', ''],
     ['x-shopify-hmac-sha256', 'A'.repeat(43) + '='],
-    ['x-shopify-shop-domain', 'another-shop.myshopify.com'],
     ['x-shopify-shop-domain', shop.toUpperCase()],
     ['x-shopify-topic', 'orders/updated'],
   ])('does not persist unauthorized deliveries: %s = %s', async (header, value) => {
@@ -195,5 +247,6 @@ describe('POST /api/shopify/webhook', () => {
     upsert.mockResolvedValue({ error: { message: 'private details' } })
     await respond(signed(JSON.stringify(order)), 503, { error: 'Order intake unavailable' })
     expect(upsert).toHaveBeenCalledExactlyOnceWith(record, conflict)
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('[shopify webhook] Order write failed')
   })
 })
