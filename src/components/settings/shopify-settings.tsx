@@ -18,7 +18,7 @@ type Binding = {
 type Notice = 'setupRequired' | 'bindingChanged' | 'secretRequired' | 'invalidSettings' | 'loadFailed' | 'saveFailed';
 type Result = Binding | { kind: Notice };
 
-export async function requestShopifyConfig(options: { signal?: AbortSignal } | { gateway: string; secret: string }): Promise<Result> {
+export async function requestShopifyConfig(options: { signal?: AbortSignal } | { expectedShop: string; gateway: string; secret: string }): Promise<Result> {
   const save = 'gateway' in options;
   const failure = { kind: save ? 'saveFailed' : 'loadFailed' } as const;
   try {
@@ -27,7 +27,11 @@ export async function requestShopifyConfig(options: { signal?: AbortSignal } | {
       ...(save ? {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cod_gateway: options.gateway, ...(options.secret ? { app_secret: options.secret } : {}) }),
+        body: JSON.stringify({
+          expected_shop: options.expectedShop,
+          cod_gateway: options.gateway,
+          ...(options.secret ? { app_secret: options.secret } : {}),
+        }),
       } : { signal: options.signal }),
     });
     const data = await response.json();
@@ -79,7 +83,7 @@ export function ShopifySettings() {
     if (saving || result?.kind !== 'bound' || !secretInput.current) return;
     setSaving(true);
     setFeedback(null);
-    const response = await requestShopifyConfig({ gateway, secret: secretInput.current.value });
+    const response = await requestShopifyConfig({ expectedShop: result.shop_domain, gateway, secret: secretInput.current.value });
     if (response.kind === 'bound') {
       if (secretInput.current) secretInput.current.value = '';
       setResult(response);

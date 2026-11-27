@@ -1,7 +1,7 @@
 import { ForbiddenError, UnauthorizedError, requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
-import { openInstallation, prepareInstallation } from '@/lib/shopify/installation'
+import { openInstallation, prepareInstallation, SHOP_DOMAIN } from '@/lib/shopify/installation'
 import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 
 export const runtime = 'nodejs'
@@ -65,11 +65,12 @@ export async function PUT(request: Request) {
       return failure(400, 'invalid_settings')
     }
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
-        Object.keys(input).some(key => key !== 'cod_gateway' && key !== 'app_secret')) {
+        Object.keys(input).some(key => key !== 'expected_shop' && key !== 'cod_gateway' && key !== 'app_secret')) {
       return failure(400, 'invalid_settings')
     }
-    const { cod_gateway: gateway, app_secret: supplied } = input as Record<string, unknown>
-    if (typeof gateway !== 'string' || (supplied !== undefined && typeof supplied !== 'string')) {
+    const { expected_shop: expectedShop, cod_gateway: gateway, app_secret: supplied } = input as Record<string, unknown>
+    if (typeof expectedShop !== 'string' || !SHOP_DOMAIN.test(expectedShop) ||
+        typeof gateway !== 'string' || (supplied !== undefined && typeof supplied !== 'string')) {
       return failure(400, 'invalid_settings')
     }
 
@@ -79,6 +80,8 @@ export async function PUT(request: Request) {
     const row = rows[0]
     if (!row) return failure(409, 'setup_required')
     const shop = row.shop_domain
+    // The displayed shop is a precondition, never a write target.
+    if (expectedShop !== shop) return failure(409, 'binding_changed')
     const secret = supplied ?? openInstallation(row, shop)?.secret
     if (secret === undefined) return failure(409, 'app_secret_required')
 

@@ -54,16 +54,15 @@ describe('Shopify settings requests', () => {
     expect(fetchConfig).toHaveBeenCalledExactlyOnceWith('/api/shopify/config', { cache: 'no-store', signal });
   });
 
-  it.each(['', 'replacement-app-secret-example-0001'])('only sends an app secret when entered (%j)', async (secret) => {
+  it.each(['', 'replacement-app-secret-example-0001'])('sends the displayed shop and only an entered secret (%j)', async (secret) => {
     const { requestShopifyConfig } = await import('./shopify-settings');
     const fetchConfig = vi.fn().mockResolvedValue(Response.json({ ...shop, app_secret: 'unexpected-value' }));
     vi.stubGlobal('fetch', fetchConfig);
-    expect(await requestShopifyConfig({ gateway: shop.cod_gateway, secret })).toEqual({ kind: 'bound', ...shop });
+    const save = { expectedShop: shop.shop_domain, gateway: shop.cod_gateway, secret };
+    expect(await requestShopifyConfig(save)).toEqual({ kind: 'bound', ...shop });
     expect(fetchConfig).toHaveBeenCalledExactlyOnceWith('/api/shopify/config', {
       cache: 'no-store', method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: secret
-        ? `{"cod_gateway":"Cash on Delivery","app_secret":"${secret}"}`
-        : '{"cod_gateway":"Cash on Delivery"}',
+      body: JSON.stringify({ expected_shop: shop.shop_domain, cod_gateway: shop.cod_gateway, ...(secret ? { app_secret: secret } : {}) }),
     });
   });
 
@@ -81,7 +80,8 @@ describe('Shopify settings requests', () => {
     const { requestShopifyConfig } = await import('./shopify-settings');
     const fetchConfig = vi.fn().mockResolvedValue(Response.json(data, { status }));
     vi.stubGlobal('fetch', fetchConfig);
-    expect(await requestShopifyConfig(save ? { gateway: shop.cod_gateway, secret: '' } : {})).toEqual(expected);
+    const edit = { expectedShop: shop.shop_domain, gateway: shop.cod_gateway, secret: '' };
+    expect(await requestShopifyConfig(save ? edit : {})).toEqual(expected);
     expect(fetchConfig).toHaveBeenCalledTimes(1);
   });
 });

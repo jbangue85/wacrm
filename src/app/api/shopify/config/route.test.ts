@@ -16,7 +16,7 @@ const gateway = 'Cash on Delivery (COD)'
 const editedGateway = 'Pago contra entrega'
 const secret = 'fixture-not-live-0170b72394ae48e2'
 const foreignSecret = 'fixture-not-live-9db5bc5187989a3f'
-const settings = { cod_gateway: gateway, app_secret: secret }
+const settings = { expected_shop: shop, cod_gateway: gateway, app_secret: secret }
 const unconfigured = {
   account_id: account, shop_domain: shop, cod_gateway: null,
   app_secret_ciphertext: null, app_secret_fingerprint: null,
@@ -31,6 +31,15 @@ let userId = 0
 let role: string | null
 const writeScope = vi.fn()
 const update = vi.fn()
+
+function mockNoMatchingWrite() {
+  update.mockImplementation((patch: Partial<typeof foreign>) => ({
+    match: (scope: { account_id: string, shop_domain: string }) => {
+      writeScope(scope, Object.keys(patch).sort())
+      return { select: () => ({ maybeSingle: async () => ({ data: null }) }) }
+    },
+  }))
+}
 
 function put(body: unknown = settings, headers: Record<string, string> = {}) {
   return PUT(new Request('https://crm.example.test/api/shopify/config', {
@@ -117,7 +126,7 @@ describe('/api/shopify/config', () => {
     role = 'owner'
     await reply(put(), 200, status(gateway))
     const before = { ...rows[0] }
-    await reply(put({ cod_gateway: editedGateway }), 200, status(editedGateway))
+    await reply(put({ expected_shop: shop, cod_gateway: editedGateway }), 200, status(editedGateway))
     expect(rows).toEqual([{ ...before, cod_gateway: editedGateway }, foreign])
     expect(writeScope).toHaveBeenLastCalledWith({ account_id: account, shop_domain: shop }, ['cod_gateway'])
     await reply(GET(), 200, status(editedGateway))
@@ -162,10 +171,35 @@ describe('/api/shopify/config', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it.each([undefined, '', null, 'not-a-shop.example', `${shop}\n`])('rejects invalid expected shop %j before storage', async (expected_shop) => {
+    mockNoMatchingWrite()
+    await rejects(put({ ...settings, expected_shop }), 400, 'invalid_settings')
+    expect(serviceFrom).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('rejects a stale form without issuing an update', async () => {
+    mockNoMatchingWrite()
+    await reply(GET(), 200, { configured: false, shop_domain: shop, cod_gateway: null })
+    rows[0] = { ...unconfigured, shop_domain: 'replacement-fixture.myshopify.com' }
+    await rejects(put(), 409, 'binding_changed')
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('returns binding changed when the scoped update matches no row', async () => {
+    mockNoMatchingWrite()
+    await rejects(put(), 409, 'binding_changed')
+    expect(writeScope).toHaveBeenCalledExactlyOnceWith(
+      { account_id: account, shop_domain: shop },
+      ['app_secret_ciphertext', 'app_secret_fingerprint', 'cod_gateway'],
+    )
+  })
+
   it('requires a usable existing secret for a gateway-only edit', async () => {
-    await rejects(put({ cod_gateway: editedGateway }), 409, 'app_secret_required')
+    const edit = { expected_shop: shop, cod_gateway: editedGateway }
+    await rejects(put(edit), 409, 'app_secret_required')
     Object.assign(rows[0], { ...prepareInstallation(account, shop, gateway, secret), app_secret_ciphertext: foreign.app_secret_ciphertext })
-    await rejects(put({ cod_gateway: editedGateway }), 409, 'app_secret_required')
+    await rejects(put(edit), 409, 'app_secret_required')
     expect(update).not.toHaveBeenCalled()
   })
 

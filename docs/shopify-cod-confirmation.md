@@ -11,7 +11,7 @@ Each Shopify shop sends orders to the same CRM endpoint, but authenticates with 
 
 ## Workspace settings endpoint (admin only)
 
-A trusted database operator must first create a binding containing the verified `account_id` and `shop_domain`. `GET /api/shopify/config` reports the caller's workspace configuration without exposing the secret or its stored representation. `PUT /api/shopify/config` accepts only an exact `cod_gateway` and, for initial setup or rotation, `app_secret`. Omit `app_secret` to keep the existing secret. Send the request from the CRM origin with an authenticated admin session and `Content-Type: application/json`. The endpoint cannot add, move, or remove bindings. The CRM settings screen is not yet available.
+A trusted database operator must first create a binding containing the verified `account_id` and `shop_domain`. `GET /api/shopify/config` reports the caller's workspace configuration without exposing the secret or its stored representation. After assignment, a workspace admin can open **Settings → Shopify** to edit the integration. `PUT /api/shopify/config` requires `expected_shop` (the `shop_domain` shown when settings loaded), an exact `cod_gateway`, and `app_secret` for initial setup or rotation. Omit `app_secret` to keep the existing secret. If the binding changed, reload settings before saving again. Send API requests from the CRM origin with an authenticated admin session and `Content-Type: application/json`. The endpoint cannot add, move, or remove bindings.
 
 Before resuming delivery, check that `GET` reports `configured: true` from the running CRM. This confirms the server can open the stored credential; it does not verify that Shopify uses the matching secret or that the webhook subscription is active.
 
