@@ -1962,7 +1962,28 @@
       "wabaSubscribed": "La cuenta de WhatsApp Business está suscrita a esta app: los webhooks entrantes pueden entregarse.",
       "wabaNotSubscribed": "La cuenta de WhatsApp Business no está suscrita a esta app, así que Meta no entregará webhooks entrantes. Vuelve a ingresar el token de acceso y guarda de nuevo para suscribirla."
     },
+    "shopify": {
+      "title": "Shopify",
+      "description": "Gestiona la configuración de pago contra entrega para la tienda Shopify asignada a este espacio de trabajo. Guardar no activa la integración.",
+      "loading": "Cargando la configuración de Shopify…",
+      "setupRequired": "Este espacio de trabajo no tiene una tienda Shopify asignada. Pide al operador de la instalación que la configure.",
+      "bindingChanged": "La tienda asignada cambió o no se pudo identificar. Vuelve a cargar la configuración o contacta al operador de la instalación.",
+      "loadFailed": "No se pudo cargar la configuración de Shopify.",
+      "reload": "Volver a cargar la configuración",
+      "shopDomain": "Tienda Shopify asignada",
+      "gateway": "Pasarela de pago contra entrega",
+      "gatewayHint": "Introduce el nombre exacto de la pasarela que indica Shopify (no el valor genérico «manual»).",
+      "secret": "Secreto de la aplicación de Shopify",
+      "secretKeep": "Déjalo en blanco para conservar el secreto actual.",
+      "secretRequired": "Introduce el secreto de la aplicación emitido por Shopify.",
+      "invalidSettings": "No se pudo guardar. Revisa el nombre exacto de la pasarela y el nuevo secreto, si lo introdujiste, y vuelve a intentarlo.",
+      "saveFailed": "No se pudo guardar la configuración de Shopify. Vuelve a intentarlo o contacta al operador de la instalación.",
+      "save": "Guardar configuración",
+      "saving": "Guardando…",
+      "saved": "Se guardó la configuración de Shopify."
+    },
     "sections": {
+      "shopify": "Shopify",
       "overview": "Resumen",
       "profile": "Tu perfil",
       "security": "Acceso y seguridad",

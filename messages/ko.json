@@ -1962,7 +1962,28 @@
       "wabaSubscribed": "WhatsApp 비즈니스 계정이 이 앱에 구독되어 있어 수신 웹훅을 받을 수 있습니다.",
       "wabaNotSubscribed": "WhatsApp 비즈니스 계정이 이 앱에 구독되어 있지 않아 Meta가 수신 웹훅을 전달하지 않습니다. 액세스 토큰을 다시 입력하고 저장해 구독하세요."
     },
+    "shopify": {
+      "title": "Shopify",
+      "description": "이 워크스페이스에 할당된 Shopify 스토어의 배송 시 결제 설정을 관리합니다. 설정을 저장해도 연동이 활성화되지는 않습니다.",
+      "loading": "Shopify 설정을 불러오는 중…",
+      "setupRequired": "이 워크스페이스에 할당된 Shopify 스토어가 없습니다. 시스템 운영자에게 설정을 요청하세요.",
+      "bindingChanged": "할당된 스토어가 변경되었거나 확인할 수 없습니다. 설정을 다시 불러오거나 시스템 운영자에게 문의하세요.",
+      "loadFailed": "Shopify 설정을 불러올 수 없습니다.",
+      "reload": "설정 다시 불러오기",
+      "shopDomain": "할당된 Shopify 스토어",
+      "gateway": "배송 시 결제 게이트웨이",
+      "gatewayHint": "Shopify에 표시된 정확한 게이트웨이 이름을 입력하세요. 일반 값인 ‘manual’은 사용할 수 없습니다.",
+      "secret": "Shopify 앱 비밀 키",
+      "secretKeep": "현재 비밀 키를 유지하려면 비워 두세요.",
+      "secretRequired": "Shopify에서 발급한 앱 비밀 키를 입력하세요.",
+      "invalidSettings": "저장할 수 없습니다. 게이트웨이 이름과 새로 입력한 비밀 키가 정확한지 확인한 후 다시 시도하세요.",
+      "saveFailed": "Shopify 설정을 저장할 수 없습니다. 다시 시도하거나 시스템 운영자에게 문의하세요.",
+      "save": "설정 저장",
+      "saving": "저장 중…",
+      "saved": "Shopify 설정이 저장되었습니다."
+    },
     "sections": {
+      "shopify": "Shopify",
       "overview": "개요",
       "profile": "내 프로필",
       "security": "로그인 & 보안",

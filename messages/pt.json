@@ -1962,7 +1962,28 @@
       "wabaSubscribed": "A conta do WhatsApp Business está inscrita neste app — os webhooks de entrada podem ser entregues.",
       "wabaNotSubscribed": "A conta do WhatsApp Business não está inscrita neste app, então a Meta não entregará webhooks de entrada. Informe novamente o token de acesso e salve de novo para inscrevê-la."
     },
+    "shopify": {
+      "title": "Shopify",
+      "description": "Gerencie as configurações de pagamento na entrega para a loja Shopify atribuída a este espaço de trabalho. Salvar não ativa a integração.",
+      "loading": "Carregando as configurações da Shopify…",
+      "setupRequired": "Nenhuma loja Shopify foi atribuída a este espaço de trabalho. Peça à pessoa responsável pela instalação que configure a loja.",
+      "bindingChanged": "A loja atribuída mudou ou não pôde ser identificada. Recarregue as configurações ou entre em contato com a pessoa responsável pela instalação.",
+      "loadFailed": "Não foi possível carregar as configurações da Shopify.",
+      "reload": "Recarregar configurações",
+      "shopDomain": "Loja Shopify atribuída",
+      "gateway": "Gateway de pagamento na entrega",
+      "gatewayHint": "Informe o nome exato do gateway que aparece na Shopify (não use o valor genérico ‘manual’).",
+      "secret": "Segredo do app da Shopify",
+      "secretKeep": "Deixe em branco para manter o segredo atual.",
+      "secretRequired": "Informe o segredo do app emitido pela Shopify.",
+      "invalidSettings": "Não foi possível salvar. Confira o nome exato do gateway e o novo segredo, se informado, e tente novamente.",
+      "saveFailed": "Não foi possível salvar as configurações da Shopify. Tente novamente ou entre em contato com a pessoa responsável pela instalação.",
+      "save": "Salvar configurações",
+      "saving": "Salvando…",
+      "saved": "Configurações da Shopify salvas."
+    },
     "sections": {
+      "shopify": "Shopify",
       "overview": "Visão geral",
       "profile": "Seu perfil",
       "security": "Login e segurança",

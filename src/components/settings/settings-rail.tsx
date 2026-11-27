@@ -8,6 +8,7 @@ import {
   RAIL_GROUPS,
   SECTION_META,
   SETTINGS_SECTIONS,
+  canAccessSection,
   type SettingsSection,
 } from './settings-sections';
 
@@ -26,10 +27,12 @@ export function SettingsRail({
   active,
   onSelect,
   hints,
+  canEditSettings,
 }: {
   active: SettingsSection;
   onSelect: (section: SettingsSection) => void;
   hints?: Partial<Record<SettingsSection, ReactNode>>;
+  canEditSettings: boolean;
 }) {
   const t = useTranslations('Settings');
   const activeRef = useRef<HTMLButtonElement>(null);
@@ -57,7 +60,7 @@ export function SettingsRail({
     >
       {RAIL_GROUPS.map(({ label, group }) => {
         const items = SETTINGS_SECTIONS.filter(
-          (s) => SECTION_META[s].group === group,
+          (s) => SECTION_META[s].group === group && canAccessSection(s, canEditSettings),
         );
         return (
           <div

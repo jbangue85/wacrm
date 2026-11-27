@@ -1962,7 +1962,28 @@
       "wabaSubscribed": "The WhatsApp Business Account is subscribed to this app — inbound webhooks can be delivered.",
       "wabaNotSubscribed": "The WhatsApp Business Account is not subscribed to this app, so Meta will not deliver inbound webhooks. Re-enter the access token and save again to subscribe it."
     },
+    "shopify": {
+      "title": "Shopify",
+      "description": "Manage cash-on-delivery settings for this workspace’s assigned Shopify store. Saving does not activate the integration.",
+      "loading": "Loading Shopify settings…",
+      "setupRequired": "No Shopify store is assigned to this workspace. Ask your deployment operator to set it up.",
+      "bindingChanged": "The assigned store changed or could not be identified. Reload the settings or contact your deployment operator.",
+      "loadFailed": "Could not load Shopify settings.",
+      "reload": "Reload settings",
+      "shopDomain": "Assigned Shopify store",
+      "gateway": "Cash-on-delivery gateway",
+      "gatewayHint": "Enter the exact gateway name reported by Shopify (not the generic ‘manual’ value).",
+      "secret": "Shopify app secret",
+      "secretKeep": "Leave blank to keep the current secret.",
+      "secretRequired": "Enter the app secret issued by Shopify.",
+      "invalidSettings": "Could not save. Check the exact gateway name and any new app secret, then try again.",
+      "saveFailed": "Could not save Shopify settings. Try again or contact your deployment operator.",
+      "save": "Save settings",
+      "saving": "Saving…",
+      "saved": "Shopify settings saved."
+    },
     "sections": {
+      "shopify": "Shopify",
       "overview": "Overview",
       "profile": "Your profile",
       "security": "Login & security",

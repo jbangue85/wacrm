@@ -7,6 +7,7 @@ import {
   Palette,
   PlugZap,
   Shield,
+  ShoppingBag,
   Tags,
   User,
   UsersRound,
@@ -28,6 +29,7 @@ export const SETTINGS_SECTIONS = [
   'security',
   'appearance',
   'whatsapp',
+  'shopify',
   'templates',
   'quick-replies',
   'inbox',
@@ -47,6 +49,7 @@ export interface SectionMeta {
   label: string;
   icon: LucideIcon;
   group: 'top' | 'account' | 'workspace';
+  adminOnly?: boolean;
 }
 
 export const SECTION_META: Record<SettingsSection, SectionMeta> = {
@@ -55,6 +58,7 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   security: { id: 'security', label: 'Login & security', icon: Shield, group: 'account' },
   appearance: { id: 'appearance', label: 'Appearance', icon: Palette, group: 'account' },
   whatsapp: { id: 'whatsapp', label: 'WhatsApp', icon: PlugZap, group: 'workspace' },
+  shopify: { id: 'shopify', label: 'Shopify', icon: ShoppingBag, group: 'workspace', adminOnly: true },
   templates: { id: 'templates', label: 'Templates', icon: FileText, group: 'workspace' },
   'quick-replies': { id: 'quick-replies', label: 'Quick replies', icon: Zap, group: 'workspace' },
   inbox: { id: 'inbox', label: 'Inbox', icon: Inbox, group: 'workspace' },
@@ -70,6 +74,10 @@ export const RAIL_GROUPS: { label: string | null; group: SectionMeta['group'] }[
   { label: 'Workspace', group: 'workspace' },
 ];
 
+export function canAccessSection(section: SettingsSection, canEditSettings: boolean): boolean {
+  return !SECTION_META[section].adminOnly || canEditSettings;
+}
+
 function isSection(value: string | null): value is SettingsSection {
   return !!value && (SETTINGS_SECTIONS as readonly string[]).includes(value);
 }
@@ -77,11 +85,11 @@ function isSection(value: string | null): value is SettingsSection {
 /**
  * Resolve a raw `?tab=` value to a section. Legacy tabs from the old
  * flat layout collapse onto their new home (Tags + Custom fields → the
- * merged "Fields & tags" section). Anything unknown falls back to the
- * Overview landing.
+ * merged "Fields & tags" section). Unknown or inaccessible sections fall
+ * back to the Overview landing.
  */
-export function resolveSection(raw: string | null): SettingsSection {
-  if (raw === 'tags' || raw === 'custom-fields') return 'fields';
-  if (isSection(raw)) return raw;
+export function resolveSection(raw: string | null, canEditSettings = false): SettingsSection {
+  if (raw === 'tags' || raw === 'custom-fields') raw = 'fields';
+  if (isSection(raw) && canAccessSection(raw, canEditSettings)) return raw;
   return DEFAULT_SECTION;
 }
