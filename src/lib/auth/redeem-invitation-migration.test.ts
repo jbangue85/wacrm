@@ -57,6 +57,17 @@ describe("redeem_invitation migration", () => {
     expect(missing).toEqual([]);
   });
 
+  it("blocks retirement for a bound workspace even before orders, without changing the unbound path", () => {
+    const sql = body.replace(/\s+/g, " ");
+    const lock = sql.indexOf("FOR UPDATE OF p, a;");
+    const check = sql.indexOf("UNION ALL SELECT 1 FROM shopify_cod_installations WHERE account_id = v_old_account_id");
+    expect(lock).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(lock);
+    expect(sql.slice(check)).toMatch(
+      /^UNION ALL SELECT 1 FROM shopify_cod_installations WHERE account_id = v_old_account_id\b.* LIMIT 1 \) INTO v_has_data; IF v_has_data THEN RAISE EXCEPTION 'Your account already contains data; sign up with a different email to join this one' USING ERRCODE = '23505'; END IF; UPDATE profiles .* UPDATE account_invitations .* DELETE FROM accounts WHERE id = v_old_account_id;/,
+    );
+  });
+
   it("refuses when the old account has other members", () => {
     expect(body).toMatch(/from\s+profiles\s+where\s+account_id\s*=\s*v_old_account_id\s+and\s+user_id\s*<>\s*v_caller_id/i);
   });
