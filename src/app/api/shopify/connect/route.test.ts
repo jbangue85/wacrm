@@ -174,6 +174,15 @@ describe('POST /api/shopify/connect', () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain(appSecret)
   })
 
+  it('binds a shop whose granted write_orders scope already includes order read access', async () => {
+    outbound.mockResolvedValueOnce(Response.json({ access_token: accessToken, scope: 'write_orders' }))
+    await reply(post(), 201, success)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toEqual(legacy)
+    expect(openInstallation(rows[1], shop)).toEqual({ account, shop, gateway, secret: appSecret })
+  })
+
   it('sets a bounded timeout and does not disclose fetch failures', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     outbound.mockRejectedValueOnce(new DOMException(appSecret, 'TimeoutError'))

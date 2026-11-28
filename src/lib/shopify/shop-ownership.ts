@@ -32,8 +32,9 @@ export async function verifyShopOwnership({ shop, clientId, appSecret }: {
     if (!grant || typeof grant !== 'object' || Array.isArray(grant)) return 'rejected'
     const { access_token: token, scope } = grant as Record<string, unknown>
     if (typeof token !== 'string' || !token.trim()) return 'rejected'
-    return typeof scope === 'string' && scope.split(',').some(value => value.trim() === 'read_orders')
-      ? 'verified' : 'missing_scope'
+    const scopes = typeof scope === 'string' ? scope.split(',').map(value => value.trim()) : []
+    // Shopify's write_orders grant also includes order read access.
+    return scopes.includes('read_orders') || scopes.includes('write_orders') ? 'verified' : 'missing_scope'
   } catch {
     // Do not preserve, log, or return network exceptions or token payloads.
     return 'unavailable'
