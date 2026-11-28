@@ -17,6 +17,9 @@ type Binding = {
 };
 type Notice = 'setupRequired' | 'bindingChanged' | 'secretRequired' | 'invalidSettings' | 'loadFailed' | 'saveFailed';
 type Result = Binding | { kind: Notice };
+type ConnectInput = { shop_domain: string; cod_gateway: string; client_id: string; app_secret: string };
+type ConnectNotice = 'connectInvalid' | 'connectForbidden' | 'connectConflict' | 'connectVerificationFailed' |
+  'connectScopeRequired' | 'connectRateLimited' | 'connectShopifyUnavailable' | 'connectUncertain';
 
 export async function requestShopifyConfig(options: { signal?: AbortSignal } | { expectedShop: string; gateway: string; secret: string }): Promise<Result> {
   const save = 'gateway' in options;
@@ -59,13 +62,113 @@ export async function requestShopifyConfig(options: { signal?: AbortSignal } | {
   return failure;
 }
 
+export async function requestShopifyConnect(input: ConnectInput): Promise<Binding | { kind: ConnectNotice }> {
+  try {
+    const response = await fetch('/api/shopify/connect', {
+      cache: 'no-store', method: 'POST', mode: 'same-origin', redirect: 'error',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const { status } = response;
+    if (status === 401 || status === 403) return { kind: 'connectForbidden' };
+    if (status === 429) return { kind: 'connectRateLimited' };
+    const data = await response.json();
+    if (status === 201 && data?.configured === true &&
+      data.shop_domain === input.shop_domain && data.cod_gateway === input.cod_gateway) {
+      return { kind: 'bound', configured: true, shop_domain: data.shop_domain, cod_gateway: data.cod_gateway };
+    }
+    if (status === 400 && data?.error === 'invalid_settings') return { kind: 'connectInvalid' };
+    if (status === 409 && data?.error === 'binding_conflict') return { kind: 'connectConflict' };
+    if (status === 422 && data?.error === 'shopify_verification_failed') return { kind: 'connectVerificationFailed' };
+    if (status === 422 && data?.error === 'shopify_read_orders_required') return { kind: 'connectScopeRequired' };
+    if (status === 503 && data?.error === 'shopify_unavailable') return { kind: 'connectShopifyUnavailable' };
+  } catch {
+    // Never display response bodies or exceptions. A lost reply may follow a successful write.
+  }
+  return { kind: 'connectUncertain' };
+}
+
+export function ShopifyConnectForm({ onConnected, onReload }: { onConnected: (binding: Binding) => void; onReload: () => void }) {
+  const t = useTranslations('Settings.shopify');
+  const [notice, setNotice] = useState<ConnectNotice | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const shopInput = useRef<HTMLInputElement>(null);
+  const gatewayInput = useRef<HTMLInputElement>(null);
+  const clientIdInput = useRef<HTMLInputElement>(null);
+  const secretInput = useRef<HTMLInputElement>(null);
+  const mustReload = notice === 'connectConflict' || notice === 'connectUncertain';
+  const disabled = connecting || mustReload;
+
+  async function connect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const shop = shopInput.current;
+    const gateway = gatewayInput.current;
+    const clientId = clientIdInput.current;
+    const secret = secretInput.current;
+    if (disabled || !shop || !gateway || !clientId || !secret || !secret.value) return;
+    setConnecting(true);
+    setNotice(null);
+    const pending = requestShopifyConnect({
+      shop_domain: shop.value,
+      cod_gateway: gateway.value,
+      client_id: clientId.value,
+      app_secret: secret.value,
+    });
+    secret.value = '';
+    const response = await pending;
+    if (response.kind === 'bound') onConnected(response);
+    else setNotice(response.kind);
+    setConnecting(false);
+  }
+
+  return (
+    <Card>
+      <CardContent className="space-y-4">
+        <p className="text-sm">{t('setupRequired')}</p>
+        <p className="text-sm text-muted-foreground">{t('connectInstructions')}</p>
+        <p className="text-sm text-muted-foreground">{t('webhookNotVerified')}</p>
+        <form onSubmit={connect} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="shopify-connect-shop">{t('connectShop')}</Label>
+            <Input id="shopify-connect-shop" ref={shopInput} autoCapitalize="none" spellCheck={false}
+              placeholder="example.myshopify.com" aria-describedby="shopify-connect-shop-hint" maxLength={77} required disabled={disabled} />
+            <p id="shopify-connect-shop-hint" className="text-xs text-muted-foreground">{t('connectShopHint')}</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="shopify-connect-gateway">{t('gateway')}</Label>
+            <Input id="shopify-connect-gateway" ref={gatewayInput}
+              aria-describedby="shopify-connect-gateway-hint" maxLength={128} required disabled={disabled} />
+            <p id="shopify-connect-gateway-hint" className="text-xs text-muted-foreground">{t('gatewayHint')}</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="shopify-connect-client-id">{t('connectClientId')}</Label>
+            <Input id="shopify-connect-client-id" ref={clientIdInput} autoCapitalize="none" spellCheck={false}
+              autoComplete="off" maxLength={128} required disabled={disabled} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="shopify-connect-secret">{t('secret')}</Label>
+            <Input id="shopify-connect-secret" ref={secretInput} type="password" autoComplete="new-password"
+              aria-describedby="shopify-connect-secret-hint" maxLength={256} required disabled={disabled} />
+            <p id="shopify-connect-secret-hint" className="text-xs text-muted-foreground">{t('connectSecretHint')}</p>
+          </div>
+          {notice && <Alert variant="destructive"><AlertDescription>{t(notice)}</AlertDescription></Alert>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={disabled}>{t(connecting ? 'connecting' : 'connect')}</Button>
+            <Button type="button" variant="outline" onClick={onReload} disabled={connecting}>{t('reload')}</Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function ShopifySettings() {
   const t = useTranslations('Settings.shopify');
   const [result, setResult] = useState<Result | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [gateway, setGateway] = useState('');
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<Notice | 'saved' | null>(null);
+  const [feedback, setFeedback] = useState<Notice | 'saved' | 'connected' | null>(null);
   const secretInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -77,6 +180,12 @@ export function ShopifySettings() {
     });
     return () => controller.abort();
   }, [attempt]);
+
+  function reload() {
+    setResult(null);
+    setFeedback(null);
+    setAttempt((previous) => previous + 1);
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -102,13 +211,16 @@ export function ShopifySettings() {
       <SettingsPanelHead title={t('title')} description={t('description')} />
       {!result ? (
         <p role="status" className="text-sm text-muted-foreground">{t('loading')}</p>
+      ) : result.kind === 'setupRequired' ? (
+        <ShopifyConnectForm onReload={reload} onConnected={(binding) => {
+          setResult(binding);
+          setGateway(binding.cod_gateway ?? '');
+          setFeedback('connected');
+        }} />
       ) : result.kind !== 'bound' ? (
         <Alert>
           <AlertDescription>{t(result.kind)}</AlertDescription>
-          <Button type="button" variant="outline" size="sm" onClick={() => {
-            setResult(null);
-            setAttempt((previous) => previous + 1);
-          }}>
+          <Button type="button" variant="outline" size="sm" onClick={reload}>
             {t('reload')}
           </Button>
         </Alert>
@@ -116,6 +228,7 @@ export function ShopifySettings() {
         <Card>
           <CardContent>
             <form onSubmit={save} className="space-y-4">
+              <p className="text-sm text-muted-foreground">{t('webhookNotVerified')}</p>
               <div className="space-y-2">
                 <Label htmlFor="shopify-shop-domain">{t('shopDomain')}</Label>
                 <Input id="shopify-shop-domain" value={result.shop_domain} readOnly />
@@ -134,7 +247,9 @@ export function ShopifySettings() {
                   {t(result.configured ? 'secretKeep' : 'secretRequired')}
                 </p>
               </div>
-              {feedback === 'saved' ? <p role="status" className="text-sm">{t('saved')}</p> : feedback && (
+              {feedback === 'saved' || feedback === 'connected' ? (
+                <p role="status" className="text-sm">{t(feedback)}</p>
+              ) : feedback && (
                 <Alert variant="destructive"><AlertDescription>{t(feedback)}</AlertDescription></Alert>
               )}
               <Button type="submit" disabled={saving}>{t(saving ? 'saving' : 'save')}</Button>

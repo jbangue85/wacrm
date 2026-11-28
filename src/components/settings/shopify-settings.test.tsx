@@ -41,8 +41,77 @@ describe('Shopify settings navigation', () => {
 });
 
 const shop = { configured: true, shop_domain: 'example.myshopify.com', cod_gateway: 'Cash on Delivery' };
+const credentials = {
+  shop_domain: shop.shop_domain, cod_gateway: shop.cod_gateway,
+  client_id: 'example-client-id', app_secret: 'example-secret-not-for-a-real-shop',
+};
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('Shopify onboarding', () => {
+  it('renders the dedicated-app instructions, exact gateway hint, and write-only credential field', async () => {
+    const { ShopifyConnectForm } = await import('./shopify-settings');
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <ShopifyConnectForm onConnected={() => {}} onReload={() => {}} />
+      </NextIntlClientProvider>,
+    );
+    expect(html).toContain('Create a dedicated app');
+    expect(html).toContain('same Shopify organization');
+    expect(html).toContain('exact gateway name reported by Shopify');
+    expect(html).toContain('Shopify app client ID');
+    expect(html).toContain('Webhook delivery: not verified.');
+    expect(html).toContain('Connect store');
+    const secret = html.match(/<input[^>]*id="shopify-connect-secret"[^>]*>/)?.[0];
+    expect(secret).toContain('type="password"');
+    expect(secret).toContain('required');
+    expect(secret).not.toMatch(/\b(?:name|value)=/);
+  });
+
+  it('accepts only the safe fields from the verified first connection and does not trigger another request', async () => {
+    const { requestShopifyConnect } = await import('./shopify-settings');
+    const fetchConnect = vi.fn().mockResolvedValue(Response.json({ ...shop, ...credentials }, { status: 201 }));
+    vi.stubGlobal('fetch', fetchConnect);
+    expect(await requestShopifyConnect(credentials)).toEqual({ kind: 'bound', ...shop });
+    expect(fetchConnect).toHaveBeenCalledExactlyOnceWith('/api/shopify/connect', {
+      cache: 'no-store', method: 'POST', mode: 'same-origin', redirect: 'error',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials),
+    });
+  });
+
+  it.each([
+    [400, 'invalid_settings', 'connectInvalid'],
+    [401, 'unexpected-value', 'connectForbidden'],
+    [403, 'membership_changed', 'connectForbidden'],
+    [409, 'binding_conflict', 'connectConflict'],
+    [422, 'shopify_verification_failed', 'connectVerificationFailed'],
+    [422, 'shopify_read_orders_required', 'connectScopeRequired'],
+    [429, 'unexpected-value', 'connectRateLimited'],
+    [503, 'shopify_unavailable', 'connectShopifyUnavailable'],
+    [503, 'settings_unavailable', 'connectUncertain'],
+    [422, 'unexpected-value', 'connectUncertain'],
+  ] as const)('handles POST %i / %s with a safe notice', async (status, error, kind) => {
+    const { requestShopifyConnect } = await import('./shopify-settings');
+    const fetchConnect = vi.fn().mockResolvedValue(Response.json({ error, ...credentials }, { status }));
+    vi.stubGlobal('fetch', fetchConnect);
+    expect(await requestShopifyConnect(credentials)).toEqual({ kind });
+    expect(fetchConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    () => Response.json(shop),
+    () => Response.json({ ...shop, shop_domain: 'other.myshopify.com' }, { status: 201 }),
+    () => Response.json({ ...shop, cod_gateway: 'other' }, { status: 201 }),
+    () => new Response('non-JSON response', { status: 201 }),
+    () => { throw new Error('network error'); },
+  ])('does not claim the store was connected when POST is uncertain (%#)', async (reply) => {
+    const { requestShopifyConnect } = await import('./shopify-settings');
+    const fetchConnect = vi.fn().mockImplementation(async () => reply());
+    vi.stubGlobal('fetch', fetchConnect);
+    expect(await requestShopifyConnect(credentials)).toEqual({ kind: 'connectUncertain' });
+    expect(fetchConnect).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('Shopify settings requests', () => {
   it('loads only safe settings for the assigned shop', async () => {
