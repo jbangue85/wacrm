@@ -134,6 +134,14 @@ it.each([
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
+it('preserves an uppercase extension on a verified product fallback', async () => {
+  const url = 'https://cdn.shopify.com/s/files/1/0001/products/first.JPG?v=123'
+  fetchMock.mockResolvedValueOnce(grant()).mockResolvedValueOnce(media(
+    { ...product, featuredMedia: { ...product.featuredMedia, image: { url } } }, { ...variant, image: null },
+  ))
+  await expect(resolveConfirmationProductImage(order, binding)).resolves.toEqual({ ok: true, url })
+})
+
 it.each([
   'http://cdn.shopify.com/s/files/1/0001/files/foo.png',
   'https://cdn.shopify.com.evil.test/s/files/1/0001/files/foo.png',

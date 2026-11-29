@@ -9,7 +9,8 @@ const TIMEOUT_MS = 5_000
 const SHOPIFY_API_VERSION = '2026-01'
 
 // Only public catalog paths, raster image filenames, and Shopify's numeric asset version.
-const CDN_IMAGE = /^https:\/\/cdn\.shopify\.com\/s\/files\/1\/(?:[0-9]+\/)+(?:products|files)\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(?:jpe?g|png|gif|webp|avif)(?:\?v=[0-9]+)?$/
+const CDN_IMAGE = /^https:\/\/cdn\.shopify\.com\/s\/files\/1\/(?:[0-9]+\/)+(?:products|files)\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.([a-zA-Z]+)(?:\?v=[0-9]+)?$/
+const IMAGE_EXTENSION = /^(?:jpe?g|png|gif|webp|avif)$/i
 const MEDIA_QUERY = `query ConfirmationProductImage($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on Product {
@@ -48,7 +49,9 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function publicImage(value: unknown): string | undefined {
   const url = record(value)?.url
-  return typeof url === 'string' && url.length <= 2048 && CDN_IMAGE.test(url) ? url : undefined
+  if (typeof url !== 'string' || url.length > 2048) return undefined
+  const extension = CDN_IMAGE.exec(url)?.[1]
+  return extension && IMAGE_EXTENSION.test(extension) ? url : undefined
 }
 
 /** Server only: use the stored signed item IDs and a trusted account/shop credential binding, never browser input. */
