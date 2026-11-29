@@ -1734,6 +1734,22 @@
     "templates": {
       "title": "Plantillas de mensaje",
       "description": "Crea plantillas y envíalas a Meta para su aprobación. Usa \"Sincronizar desde Meta\" para traer plantillas aprobadas en otro lugar.",
+      "install": {
+        "action": "Instalar plantillas",
+        "installing": "Instalando…",
+        "submittedPending": "Plantilla enviada a Meta. La aprobación está pendiente.",
+        "submittedApproved": "Plantilla enviada y aprobada por Meta.",
+        "existingPending": "La plantilla ya existe en Meta y está pendiente de aprobación. Usa Sincronizar desde Meta para actualizar la lista.",
+        "existingApproved": "La plantilla ya existe en Meta y está aprobada. Usa Sincronizar desde Meta para actualizar la lista.",
+        "connectWhatsApp": "Conecta WhatsApp antes de instalar la plantilla.",
+        "localConflict": "Una plantilla local ya usa este nombre e idioma. Revísala antes de volver a intentarlo.",
+        "sampleUploadFailed": "No se pudo cargar la imagen de muestra. Revisa la conexión de WhatsApp; la plantilla no se envió.",
+        "notConfigured": "La instalación de plantillas no está habilitada o configurada.",
+        "prepareFailed": "No se pudo preparar la instalación. Revisa la conexión de WhatsApp.",
+        "notAuthorized": "Para instalar plantillas, necesitas una sesión activa de administrador del espacio de trabajo.",
+        "rateLimited": "Demasiadas solicitudes. Espera antes de volver a intentarlo.",
+        "unconfirmed": "No se pudo confirmar la instalación de la plantilla. Usa Sincronizar desde Meta y verifica la plantilla antes de volver a intentarlo."
+      },
       "syncFromMeta": "Sincronizar desde Meta",
       "qualityScoreTitle": "Puntuación de calidad de Meta",
       "headerTextLabel": "Texto del encabezado",

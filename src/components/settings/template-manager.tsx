@@ -131,6 +131,75 @@ function emptyButton(type: TemplateButton['type']): TemplateButton {
   }
 }
 
+function installErrorKey(status: number, code: unknown) {
+  switch (code) {
+    case 'whatsapp_not_connected': return 'connectWhatsApp';
+    case 'local_conflict': return 'localConflict';
+    case 'sample_upload_failed': return 'sampleUploadFailed';
+    case 'meta_app_id_missing':
+    case 'dry_run_enabled': return 'notConfigured';
+    case 'installation_failed': return 'prepareFailed';
+  }
+  if (status === 401 || status === 403) return 'notAuthorized';
+  if (status === 429) return 'rateLimited';
+  // Includes remote conflict, a potentially lost Meta response, and local save failure.
+  return 'unconfirmed';
+}
+
+export function InstallTemplatesAction({ onInstalled }: {
+  onInstalled: (accountId: string) => Promise<void>;
+}) {
+  const t = useTranslations('Settings.templates.install');
+  const { accountId, accountStatus, canEditSettings } = useAuth();
+  const [installing, setInstalling] = useState(false);
+  const inFlight = useRef(false);
+
+  if (!accountId || accountStatus !== 'ready' || !canEditSettings) return null;
+
+  async function install(acctId: string) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setInstalling(true);
+    try {
+      const res = await fetch('/api/whatsapp/templates/install', {
+        method: 'POST', mode: 'same-origin', redirect: 'error',
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast.error(t(installErrorKey(res.status, data?.code)));
+        return;
+      }
+
+      const outcome = data?.outcome;
+      const status = data?.template?.status;
+      if (data?.success !== true ||
+          (outcome !== 'existing' && outcome !== 'submitted') ||
+          (status !== 'PENDING' && status !== 'APPROVED')) {
+        toast.error(t('unconfirmed'));
+        return;
+      }
+
+      // The install response comes from Meta; an existing catalog row may be stale.
+      toast.success(outcome === 'existing'
+        ? t(status === 'APPROVED' ? 'existingApproved' : 'existingPending')
+        : t(status === 'APPROVED' ? 'submittedApproved' : 'submittedPending'));
+      await onInstalled(acctId);
+    } catch {
+      toast.error(t('unconfirmed'));
+    } finally {
+      inFlight.current = false;
+      setInstalling(false);
+    }
+  }
+
+  return (
+    <Button type="button" variant="outline" disabled={installing} onClick={() => install(accountId)}>
+      {installing && <Loader2 className="size-4 animate-spin" />}
+      {installing ? t('installing') : t('action')}
+    </Button>
+  );
+}
+
 export function TemplateManager() {
   const t = useTranslations('Settings.templates');
   // Meta's category ids (stored as-is) → display label in the UI language.
@@ -201,15 +270,15 @@ export function TemplateManager() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, user?.id, accountId]);
 
-  async function fetchTemplates(acctId: string) {
+  async function fetchTemplates(acctId: string, { showLoading = true } = {}) {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       setTemplates(await fetchAccountTemplates(supabase, acctId));
     } catch (err) {
       console.error('Failed to fetch templates:', err);
       toast.error(t('toastLoadFailed'));
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }
 
@@ -524,8 +593,10 @@ export function TemplateManager() {
       <SettingsPanelHead
         title={t('title')}
         description={t('description')}
+        className="sm:flex-wrap"
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <InstallTemplatesAction onInstalled={(id) => fetchTemplates(id, { showLoading: false })} />
             <Button
               variant="outline"
               onClick={handleSyncFromMeta}

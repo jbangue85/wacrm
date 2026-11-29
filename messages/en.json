@@ -1734,6 +1734,22 @@
     "templates": {
       "title": "Message templates",
       "description": "Create templates and submit them to Meta for approval. Use \"Sync from Meta\" to pull templates approved elsewhere.",
+      "install": {
+        "action": "Install templates",
+        "installing": "Installing…",
+        "submittedPending": "Template submitted to Meta. Approval is pending.",
+        "submittedApproved": "Template submitted and approved by Meta.",
+        "existingPending": "Template already exists in Meta and is pending approval. Use Sync from Meta to refresh the list.",
+        "existingApproved": "Template already exists in Meta and is approved. Use Sync from Meta to refresh the list.",
+        "connectWhatsApp": "Connect WhatsApp before installing the template.",
+        "localConflict": "A local template already uses this name and language. Check it before trying again.",
+        "sampleUploadFailed": "The sample image could not be uploaded. Check the WhatsApp connection; the template was not submitted.",
+        "notConfigured": "Template installation is not enabled or configured.",
+        "prepareFailed": "Could not prepare the installation. Check the WhatsApp connection.",
+        "notAuthorized": "An active workspace admin session is required to install templates.",
+        "rateLimited": "Too many requests. Wait before trying again.",
+        "unconfirmed": "Could not confirm the template installation. Use Sync from Meta and verify before trying again."
+      },
       "syncFromMeta": "Sync from Meta",
       "qualityScoreTitle": "Meta quality score",
       "headerTextLabel": "Header text",
