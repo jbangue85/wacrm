@@ -34,6 +34,33 @@ const record = {
   shopify_created_at: null as string | null,
   phone: order.phone,
   status: 'pending',
+  confirmation_snapshot: null as unknown,
+}
+const details = {
+  created_at: upstreamCreatedAt,
+  shipping_address: {
+    first_name: '  Ana   María ', last_name: 'Not needed', company: 'Not needed',
+    address1: ' Calle 10  # 20-30 ', address2: ' Apto. 301 ', city: ' Medellín ',
+    province: ' Antioquia ', zip: ' 050001 ', country_code: 'co',
+  },
+  customer: { first_name: 'Not the shipping recipient' },
+  line_items: [
+    { name: ' Camiseta   Azul ', quantity: 2, product_id: 123, variant_id: '9007199254740993', image: { src: 'https://unused.example' } },
+    { name: 'Gorra', quantity: 1, product_id: '456', variant_id: null },
+  ],
+  total_price: '100.00', currency: 'USD',
+  total_price_set: { presentment_money: { amount: '400123.50', currency_code: 'COP' } },
+  note: 'Not needed',
+}
+const snapshot = {
+  first_name: 'Ana María',
+  product: '2 × Camiseta Azul, Gorra',
+  total: '400123.50 COP',
+  address: 'Calle 10 # 20-30, Apto. 301, Medellín, Antioquia, 050001, CO',
+  items: [
+    { product_id: 'gid://shopify/Product/123', variant_id: 'gid://shopify/ProductVariant/9007199254740993' },
+    { product_id: 'gid://shopify/Product/456', variant_id: null },
+  ],
 }
 const conflict = {
   onConflict: 'account_id,shop_domain,shopify_order_id',
@@ -120,6 +147,64 @@ describe('POST /api/shopify/webhook', () => {
     expect(console.error).not.toHaveBeenCalled()
   })
 
+  it('stores only the four normalized template values and exact catalog IDs from authenticated COD', async () => {
+    const raw = JSON.stringify({ ...order, ...details, confirmation_snapshot: { address: 'Untrusted shape' } })
+      .replace('"9007199254740993"', '9007199254740993')
+    await respond(signed(raw), 200, { ok: true })
+    expect(from.mock.calls).toEqual([['shopify_cod_installations'], ['shopify_cod_orders']])
+    expect(upsert).toHaveBeenCalledExactlyOnceWith({
+      ...record, shopify_created_at: upstreamCreatedAtUtc, confirmation_snapshot: snapshot,
+    }, conflict)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it('accepts exact shop money only when no differing presentment currency is declared and keeps unknown IDs null', async () => {
+    const raw = JSON.stringify({
+      ...order, ...details,
+      shipping_address: { first_name: 'Ana', address1: 'Calle 1', city: 'Bogotá', country_code: 'CO' },
+      total_price_set: undefined, presentment_currency: 'USD', total_price: '1234567890123456.1234',
+      line_items: [{ name: 'Gorra', quantity: 1, product_id: 'https://unused.example', variant_id: '0' }],
+    })
+    await respond(signed(raw), 200, { ok: true })
+    expect(upsert).toHaveBeenCalledExactlyOnceWith({
+      ...record, shopify_created_at: upstreamCreatedAtUtc,
+      confirmation_snapshot: {
+        first_name: 'Ana', product: 'Gorra', total: '1234567890123456.1234 USD',
+        address: 'Calle 1, Bogotá, CO', items: [{ product_id: null, variant_id: null }],
+      },
+    }, conflict)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { shipping_address: { ...details.shipping_address, first_name: '' } },
+    { shipping_address: { ...details.shipping_address, address2: 'x'.repeat(385) } },
+    { shipping_address: { ...details.shipping_address, address1: 'x'.repeat(360) } }, // Only the joined address exceeds the limit.
+    { shipping_address: { ...details.shipping_address, city: 'Medellín\u0000' } },
+    { shipping_address: { ...details.shipping_address, country_code: null } },
+    { shipping_address: { ...details.shipping_address, first_name: '\ud800' } },
+    { total_price_set: { presentment_money: { amount: '1.23456', currency_code: 'COP' } } },
+    { total_price_set: { presentment_money: { amount: 123, currency_code: 'COP' } } },
+    { total_price_set: undefined, presentment_currency: 'COP' },
+    { line_items: [...details.line_items, { name: 'Broken line' }] },
+    { line_items: [{ ...details.line_items[0], name: 'x'.repeat(257) }] },
+    { line_items: Array(11).fill(details.line_items[0]) },
+  ])('stores no partial snapshot and preserves intake for incomplete or excessive data: %j', async (patch) => {
+    await respond(signed(JSON.stringify({ ...order, ...details, ...patch })), 200, { ok: true })
+    expect(upsert).toHaveBeenCalledExactlyOnceWith({ ...record, shopify_created_at: upstreamCreatedAtUtc }, conflict)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it('does not retain confirmation details without a usable phone or signed creation time', async () => {
+    await respond(signed(JSON.stringify({ ...order, ...details, phone: null })), 200, { ok: true })
+    await respond(signed(JSON.stringify({ ...order, ...details, created_at: null })), 200, { ok: true })
+    expect(upsert.mock.calls).toEqual([
+      [{ ...record, shopify_created_at: upstreamCreatedAtUtc, phone: null, status: 'uncontactable' }, conflict],
+      [record, conflict],
+    ])
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
   it.each([
     undefined, null, 1709240712,
     '2024-02-29T23:45:12', // no timezone
@@ -199,7 +284,7 @@ describe('POST /api/shopify/webhook', () => {
     ['x-shopify-shop-domain', shop.toUpperCase()],
     ['x-shopify-topic', 'orders/updated'],
   ])('does not persist unauthorized deliveries: %s = %s', async (header, value) => {
-    await respond(signed(JSON.stringify({ ...order, created_at: upstreamCreatedAt }), { [header]: value }), 401, {
+    await respond(signed(JSON.stringify({ ...order, ...details }), { [header]: value }), 401, {
       error: 'Unauthorized',
     })
     noWrite()
@@ -224,7 +309,7 @@ describe('POST /api/shopify/webhook', () => {
   it.each([['manual'], ['card'], [gateway, 'card'], [gateway.toLowerCase()], []].map((gateways) => ({ gateways })))(
     'acknowledges but ignores non-COD or ambiguous payment: $gateways',
     async ({ gateways }) => {
-      await respond(signed(JSON.stringify({ ...order, payment_gateway_names: gateways, created_at: upstreamCreatedAt })), 200, { ok: true })
+      await respond(signed(JSON.stringify({ ...order, ...details, payment_gateway_names: gateways })), 200, { ok: true })
       noWrite()
     },
   )
@@ -261,9 +346,12 @@ describe('POST /api/shopify/webhook', () => {
     })
     await Promise.all([
       respond(signed(JSON.stringify({ ...order, created_at: upstreamCreatedAt })), 200, { ok: true }),
-      respond(signed(JSON.stringify({ ...order, phone: '+573009876543', created_at: '2024-03-01T23:45:12Z' })), 200, { ok: true }),
+      respond(signed(JSON.stringify({ ...order, ...details, phone: '+573009876543' })), 200, { ok: true }),
     ])
     expect(upsert).toHaveBeenCalledTimes(2)
+    expect(upsert).toHaveBeenNthCalledWith(2, {
+      ...record, shopify_created_at: upstreamCreatedAtUtc, phone: '+573009876543', confirmation_snapshot: snapshot,
+    }, conflict)
     expect([...rows.values()]).toEqual([{ ...record, shopify_created_at: upstreamCreatedAtUtc }])
     expect(console.error).not.toHaveBeenCalled()
   })

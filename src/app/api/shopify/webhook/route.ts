@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
+import { initialConfirmationSnapshot } from '@/lib/shopify/confirmation-order-details'
 import { openInstallation, SHOP_DOMAIN } from '@/lib/shopify/installation'
 
 export const runtime = 'nodejs'
@@ -60,8 +61,8 @@ function parseShopifyCreatedAt(value: unknown): string | null {
   return `${utc.slice(0, 19)}.${fraction.slice(0, 6).padEnd(3, '0')}Z`
 }
 
-function parseOrder(body: Buffer) {
-  const order: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body))
+function parseOrder(raw: string) {
+  const order: unknown = JSON.parse(raw)
   if (!isObject(order)) return null
   const { admin_graphql_api_id: id, name, payment_gateway_names: gateways } = order
   if (
@@ -122,8 +123,10 @@ export async function POST(request: Request) {
   if (!timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return unauthorized()
 
   let order: ReturnType<typeof parseOrder>
+  let raw: string
   try {
-    order = parseOrder(body)
+    raw = new TextDecoder('utf-8', { fatal: true }).decode(body)
+    order = parseOrder(raw)
   } catch {
     return invalid()
   }
@@ -131,14 +134,16 @@ export async function POST(request: Request) {
   if (order.gateways.length !== 1 || order.gateways[0] !== config.gateway) return accepted()
 
   try {
+    const createdAt = parseShopifyCreatedAt(order.createdAt)
     const { error } = await db.from('shopify_cod_orders').upsert({
       account_id: config.account,
       shop_domain: config.shop,
       shopify_order_id: order.id,
       order_reference: order.name,
-      shopify_created_at: parseShopifyCreatedAt(order.createdAt),
+      shopify_created_at: createdAt,
       phone: order.phone,
       status: order.phone ? 'pending' : 'uncontactable',
+      confirmation_snapshot: order.phone && createdAt ? initialConfirmationSnapshot(raw) : null,
     }, { onConflict: 'account_id,shop_domain,shopify_order_id', ignoreDuplicates: true })
     if (error) throw error
   } catch {
