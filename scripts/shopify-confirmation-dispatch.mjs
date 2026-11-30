@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+import { constants } from 'node:fs'
+import { lstat, open, mkdir, rmdir, rename, unlink } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { pathToFileURL } from 'node:url'
+
+const header = 'x-shopify-dispatch-checkpoint'
+const valid = value => value === 'start' || /^[a-f0-9]{24}:(?:[a-f0-9]{2}){1,512}:[a-f0-9]{32}$/.test(value)
+const secure = (stat, directory) => (directory ? stat.isDirectory() : stat.isFile()) && stat.uid === process.getuid() && (stat.mode & 0o077) === 0
+
+export async function run(env = process.env, fetchImpl = fetch) {
+  const origin = env.SHOPIFY_CONFIRMATION_DISPATCH_ORIGIN
+  const secret = env.AUTOMATION_CRON_SECRET
+  const dir = env.SHOPIFY_CONFIRMATION_DISPATCH_STATE_DIR
+  let url
+  try { url = new URL(origin) } catch { throw Error('configuration') }
+  if (!origin || url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash || !/^https:\/\/[^/?#]+\/?$/i.test(origin) || !secret?.trim() || /[^\x20-\x7e]/.test(secret) || !dir || !isAbsolute(dir)) throw Error('configuration')
+  if (!secure(await lstat(dir), true)) throw Error('state')
+  const lock = join(dir, 'lock')
+  await mkdir(lock, { mode: 0o700 })
+  try {
+    const checkpoint = join(dir, 'checkpoint')
+    let current = 'start'
+    let file
+    try {
+      file = await open(checkpoint, constants.O_RDONLY | constants.O_NOFOLLOW)
+      const stat = await file.stat()
+      if (!secure(stat, false) || stat.size > 1100) throw Error('state')
+      current = await file.readFile('utf8')
+      if (!valid(current)) throw Error('state')
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    } finally { await file?.close() }
+    const response = await fetchImpl(new URL('/api/shopify/confirmation/dispatch', url).href, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(35000),
+      headers: { 'x-cron-secret': secret, [header]: current },
+    })
+    const next = response.headers.get(header)
+    if (response.status !== 200 || !next || !valid(next)) throw Error('response')
+    const temporary = join(dir, `.checkpoint-${randomBytes(16).toString('hex')}`)
+    let tempFile
+    try {
+      tempFile = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+      await tempFile.writeFile(next); await tempFile.sync(); await tempFile.close(); tempFile = undefined
+      await rename(temporary, checkpoint)
+    } finally {
+      await tempFile?.close()
+      try { await unlink(temporary) } catch (error) { if (error.code !== 'ENOENT') throw error }
+    }
+  } finally { await rmdir(lock) }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const args = process.argv.slice(2)
+  if (args.length === 0 || (args.length === 1 && args[0] === '--help')) {
+    console.log('Usage: node scripts/shopify-confirmation-dispatch.mjs --run')
+  } else if (args.length !== 1 || args[0] !== '--run') {
+    console.error('Invalid arguments.'); process.exitCode = 1
+  } else {
+    try { await run(); console.log('Dispatch complete.') } catch { console.error('Dispatch failed.'); process.exitCode = 1 }
+  }
+}
