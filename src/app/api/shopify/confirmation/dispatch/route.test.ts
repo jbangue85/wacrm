@@ -88,7 +88,30 @@ it('returns an aggregate 503 when listing fails', async () => {
   dispatch.mockResolvedValue(counters)
   const result = await call('mock-cron-secret')
   expect(result.status).toBe(503)
+  expect(result.headers.get(checkpointHeader)).toBeNull()
   expect(await result.json()).toEqual(counters)
+})
+
+it('returns partial scan progress on 503, then omits it when the scan does not advance', async () => {
+  const cursor = { p_after_created_at: '2026-12-01T02:03:04.123456+00:00',
+    p_after_account_id: '0adac47d-e798-48b4-8097-d675bcfb0090', p_after_shop: 'fixture.myshopify.com',
+    p_after_order_id: 'gid://shopify/Order/42' }
+  const partial = { scanned: 5, skipped: 5, listUnavailable: true }
+  const unavailable = { scanned: 0, skipped: 0, listUnavailable: true }
+  dispatch.mockImplementationOnce(async (_, checkpoint) => { checkpoint.current = cursor; return partial })
+    .mockResolvedValueOnce(unavailable)
+  const first = await call('mock-cron-secret')
+  expect(first.status).toBe(503)
+  expect(await first.json()).toEqual(partial)
+  const checkpoint = first.headers.get(checkpointHeader)
+  expect(checkpoint).toMatch(/^[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/)
+  expect(checkpoint).not.toContain(cursor.p_after_shop)
+
+  const second = await call('mock-cron-secret', checkpoint)
+  expect(dispatch.mock.calls[1][1]).toEqual({ current: cursor })
+  expect(second.status).toBe(503)
+  expect(second.headers.get(checkpointHeader)).toBeNull()
+  expect(await second.json()).toEqual(unavailable)
 })
 
 it('suppresses exception text', async () => {

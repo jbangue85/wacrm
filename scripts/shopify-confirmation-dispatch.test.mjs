@@ -22,9 +22,25 @@ test('sends start then persists and reuses opaque checkpoint', async t => {
   assert.equal(await readFile(join(dir, 'checkpoint'), 'utf8'), token)
 })
 
+test('persists partial scan progress on HTTP 503 and still reports failure', async t => {
+  const dir = await fixture(t)
+  const seen = []
+  const fetch = async (_url, { headers }) => {
+    seen.push(headers['x-shopify-dispatch-checkpoint'])
+    return seen.length === 1
+      ? new Response(null, { status: 503, headers: { 'x-shopify-dispatch-checkpoint': token } })
+      : new Response(null, { status: 200, headers: { 'x-shopify-dispatch-checkpoint': 'start' } })
+  }
+  await assert.rejects(run(env(dir), fetch), { message: 'response' })
+  assert.equal(await readFile(join(dir, 'checkpoint'), 'utf8'), token)
+  await run(env(dir), fetch)
+  assert.deepEqual(seen, ['start', token])
+  assert.equal(await readFile(join(dir, 'checkpoint'), 'utf8'), 'start')
+})
+
 test('errors and invalid response retain previous checkpoint', async t => {
   const dir = await fixture(t); await writeFile(join(dir, 'checkpoint'), token, { mode: 0o600 })
-  for (const fetch of [async () => new Response(null, { status: 503 }), async () => new Response(null, { status: 200 }), async () => new Response(null, { headers: { 'x-shopify-dispatch-checkpoint': 'bad' } }), async () => { throw Error('secret') }]) {
+  for (const fetch of [async () => new Response(null, { status: 503 }), async () => new Response(null, { status: 503, headers: { 'x-shopify-dispatch-checkpoint': 'start' } }), async () => new Response(null, { status: 503, headers: { 'x-shopify-dispatch-checkpoint': 'bad' } }), async () => new Response(null, { status: 500, headers: { 'x-shopify-dispatch-checkpoint': `${'c'.repeat(24)}:aa:${'d'.repeat(32)}` } }), async () => new Response(null, { status: 200 }), async () => new Response(null, { headers: { 'x-shopify-dispatch-checkpoint': 'bad' } }), async () => { throw Error('secret') }]) {
     await assert.rejects(run(env(dir), fetch)); assert.equal(await readFile(join(dir, 'checkpoint'), 'utf8'), token)
   }
 })

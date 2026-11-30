@@ -44,7 +44,9 @@ export async function run(env = process.env, fetchImpl = fetch) {
       headers: { 'x-cron-secret': secret, [header]: current },
     })
     const next = response.headers.get(header)
-    if (response.status !== 200 || !next || !valid(next)) throw Error('response')
+    // A later list page can fail after earlier rows were visited. Never rewind on an error.
+    const partialProgress = response.status === 503 && next !== 'start' && next !== current
+    if ((response.status !== 200 && !partialProgress) || !next || !valid(next)) throw Error('response')
     const temporary = join(dir, `.checkpoint-${randomBytes(16).toString('hex')}`)
     let tempFile
     try {
@@ -57,6 +59,7 @@ export async function run(env = process.env, fetchImpl = fetch) {
       await tempFile?.close()
       try { await unlink(temporary) } catch (error) { if (error.code !== 'ENOENT') throw error }
     }
+    if (partialProgress) throw Error('response')
   } finally { await rmdir(lock) }
 }
 

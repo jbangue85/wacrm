@@ -59,7 +59,10 @@ export async function POST(request: Request) {
   try {
     const checkpoint = { current }
     const results = await dispatchInitialConfirmations(supabaseAdmin(), checkpoint)
-    return reply(results, results.listUnavailable ? 503 : 200, writeCheckpoint(checkpoint.current))
+    const next = results.listUnavailable
+      ? checkpoint.current && checkpoint.current !== current ? writeCheckpoint(checkpoint.current) : undefined
+      : writeCheckpoint(checkpoint.current)
+    return reply(results, results.listUnavailable ? 503 : 200, next)
   } catch {
     // Never expose candidate data, credentials or raw provider/database errors.
     return reply({ error: 'dispatch unavailable' }, 503)
