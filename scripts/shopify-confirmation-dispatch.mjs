@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { constants } from 'node:fs'
-import { lstat, open, mkdir, rmdir, rename, unlink } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { lstat, open, mkdir, rmdir, realpath, rename, unlink } from 'node:fs/promises'
+import { dirname, isAbsolute, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 
@@ -12,11 +12,18 @@ const secure = (stat, directory) => (directory ? stat.isDirectory() : stat.isFil
 export async function run(env = process.env, fetchImpl = fetch) {
   const origin = env.SHOPIFY_CONFIRMATION_DISPATCH_ORIGIN
   const secret = env.AUTOMATION_CRON_SECRET
-  const dir = env.SHOPIFY_CONFIRMATION_DISPATCH_STATE_DIR
+  const statePath = env.SHOPIFY_CONFIRMATION_DISPATCH_STATE_DIR
   let url
   try { url = new URL(origin) } catch { throw Error('configuration') }
-  if (!origin || url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash || !/^https:\/\/[^/?#]+\/?$/i.test(origin) || !secret?.trim() || /[^\x20-\x7e]/.test(secret) || !dir || !isAbsolute(dir)) throw Error('configuration')
+  if (!origin || url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash || !/^https:\/\/[^/?#]+\/?$/i.test(origin) || !secret?.trim() || /[^\x20-\x7e]/.test(secret) || !statePath || !isAbsolute(statePath)) throw Error('configuration')
+  const dir = await realpath(statePath)
   if (!secure(await lstat(dir), true)) throw Error('state')
+  for (let path = dirname(dir); ; path = dirname(path)) {
+    const parent = await lstat(path)
+    if (!parent.isDirectory() || (parent.uid !== 0 && parent.uid !== process.getuid()) ||
+        ((parent.mode & 0o022) && !(parent.mode & 0o1000))) throw Error('state')
+    if (dirname(path) === path) break
+  }
   const lock = join(dir, 'lock')
   await mkdir(lock, { mode: 0o700 })
   try {
@@ -44,6 +51,8 @@ export async function run(env = process.env, fetchImpl = fetch) {
       tempFile = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
       await tempFile.writeFile(next); await tempFile.sync(); await tempFile.close(); tempFile = undefined
       await rename(temporary, checkpoint)
+      const directory = await open(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+      try { await directory.sync() } finally { await directory.close() }
     } finally {
       await tempFile?.close()
       try { await unlink(temporary) } catch (error) { if (error.code !== 'ENOENT') throw error }
@@ -51,7 +60,7 @@ export async function run(env = process.env, fetchImpl = fetch) {
   } finally { await rmdir(lock) }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(await realpath(process.argv[1])).href) {
   const args = process.argv.slice(2)
   if (args.length === 0 || (args.length === 1 && args[0] === '--help')) {
     console.log('Usage: node scripts/shopify-confirmation-dispatch.mjs --run')

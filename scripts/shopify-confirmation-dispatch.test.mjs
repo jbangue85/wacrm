@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, writeFile, chmod, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile, chmod, mkdir, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -45,6 +45,33 @@ test('rejects invalid configuration before network', async t => {
   await chmod(dir, 0o755)
   await assert.rejects(run(env(dir), async () => { calls++ }))
   assert.equal(calls, 0)
+})
+
+test('uses the validated canonical directory after a symlink and parent segment', async t => {
+  const root = await fixture(t); const canonical = join(root, 'actual', 'state')
+  await mkdir(join(root, 'actual', 'nested'), { recursive: true, mode: 0o700 })
+  await mkdir(canonical, { mode: 0o700 }); await mkdir(join(root, 'state'), { mode: 0o700 })
+  await symlink(join(root, 'actual', 'nested'), join(root, 'alias'))
+  await run(env(`${root}/alias/../state`), async () => new Response(null, { headers: { 'x-shopify-dispatch-checkpoint': token } }))
+  assert.equal(await readFile(join(canonical, 'checkpoint'), 'utf8'), token)
+  await assert.rejects(readFile(join(root, 'state', 'checkpoint')), { code: 'ENOENT' })
+})
+
+test('rejects a private state directory beneath a writable non-sticky ancestor', async t => {
+  const parent = await fixture(t); await chmod(parent, 0o777)
+  const dir = join(parent, 'state'); await mkdir(dir, { mode: 0o700 })
+  let calls = 0
+  await assert.rejects(run(env(dir), async () => { calls++; return new Response(null, { headers: { 'x-shopify-dispatch-checkpoint': token } }) }))
+  assert.equal(calls, 0)
+  await assert.rejects(readFile(join(dir, 'checkpoint')), { code: 'ENOENT' })
+})
+
+test('CLI runs via a symlink rather than returning silent success', async t => {
+  const path = join(await fixture(t), 'runner.mjs')
+  await symlink(new URL('./shopify-confirmation-dispatch.mjs', import.meta.url), path)
+  const result = spawnSync(process.execPath, [path, '--run'], { encoding: 'utf8', env: {} })
+  assert.equal(result.status, 1)
+  assert.equal(result.stderr, 'Dispatch failed.\n')
 })
 
 test('CLI defaults to help and rejects unknown arguments without secrets', () => {
