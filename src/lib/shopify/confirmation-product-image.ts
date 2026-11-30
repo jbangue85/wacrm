@@ -34,11 +34,14 @@ type LookupOrder = {
   items: readonly { product_id: string | null; variant_id: string | null }[]
 }
 
-type ImageBinding = { accountId: string; shop: string; clientId: string; appSecret: string }
+type CatalogCredentials = { shop: string; clientId: string; appSecret: string }
+type ImageBinding = CatalogCredentials & { accountId: string }
+type GrantFailure = 'grant_rejected' | 'missing_scope' | 'unavailable'
+type CatalogGrant = { ok: true; token: string } | { ok: false; reason: GrantFailure }
 
 type ImageResult = { ok: true; url: string } | {
   ok: false
-  reason: 'invalid_binding' | 'invalid_item' | 'grant_rejected' | 'missing_scope' | 'image_not_available' | 'unavailable'
+  reason: GrantFailure | 'invalid_binding' | 'invalid_item' | 'image_not_available'
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -54,13 +57,54 @@ function publicImage(value: unknown): string | undefined {
   return extension && IMAGE_EXTENSION.test(extension) ? url : undefined
 }
 
+function validCatalogCredentials({ shop, clientId, appSecret }: CatalogCredentials) {
+  return typeof shop === 'string' && SHOP_DOMAIN.test(shop) && isShopifyClientId(clientId) &&
+    typeof appSecret === 'string' && APP_SECRET.test(appSecret)
+}
+
+function requestOptions() {
+  return {
+    method: 'POST', redirect: 'manual', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(TIMEOUT_MS),
+  } as const satisfies RequestInit
+}
+
+async function requestCatalogGrant({ shop, clientId, appSecret }: CatalogCredentials, options: RequestInit): Promise<CatalogGrant> {
+  const grant = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    ...options,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: appSecret }),
+  })
+  if (grant.status !== 200 || grant.redirected) {
+    void grant.body?.cancel().catch(() => {})
+    return { ok: false, reason: grant.status === 429 || grant.status >= 500 ? 'unavailable' : 'grant_rejected' }
+  }
+  const authorization = record(await grant.json())
+  const token = authorization?.access_token
+  if (typeof token !== 'string' || !token.trim() || token !== token.trim()) return { ok: false, reason: 'grant_rejected' }
+
+  const scope = typeof authorization?.scope === 'string' ? authorization.scope.split(',').map(value => value.trim()) : []
+  const canRead = (resource: 'orders' | 'products') => scope.includes(`read_${resource}`) || scope.includes(`write_${resource}`)
+  if (!canRead('orders') || !canRead('products')) return { ok: false, reason: 'missing_scope' }
+  return { ok: true, token }
+}
+
+/** Server only: prove both effective read scopes without returning the access token. */
+export async function verifyConfirmationCatalogAccess(credentials: CatalogCredentials): Promise<'verified' | GrantFailure> {
+  if (!validCatalogCredentials(credentials)) return 'grant_rejected'
+  try {
+    const grant = await requestCatalogGrant(credentials, requestOptions())
+    return grant.ok ? 'verified' : grant.reason
+  } catch {
+    return 'unavailable'
+  }
+}
+
 /** Server only: use the stored signed item IDs and a trusted account/shop credential binding, never browser input. */
 export async function resolveConfirmationProductImage(order: LookupOrder, binding: ImageBinding): Promise<ImageResult> {
-  const { accountId, shop, clientId, appSecret } = binding
+  const { accountId, shop } = binding
   if (
     typeof accountId !== 'string' || !ACCOUNT_ID.test(accountId) || accountId !== order.accountId ||
-    typeof shop !== 'string' || !SHOP_DOMAIN.test(shop) || shop !== order.shop ||
-    !isShopifyClientId(clientId) || typeof appSecret !== 'string' || !APP_SECRET.test(appSecret)
+    shop !== order.shop || !validCatalogCredentials(binding)
   ) return { ok: false, reason: 'invalid_binding' }
 
   const item = order.items[0]
@@ -72,30 +116,13 @@ export async function resolveConfirmationProductImage(order: LookupOrder, bindin
   const ids = variantId === null ? [productId] : [productId, variantId]
 
   try {
-    const options = {
-      method: 'POST', redirect: 'manual', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(TIMEOUT_MS),
-    } as const satisfies RequestInit
-    const grant = await fetch(`https://${shop}/admin/oauth/access_token`, {
-      ...options,
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: appSecret }),
-    })
-    if (!grant.ok || grant.redirected) {
-      void grant.body?.cancel().catch(() => {})
-      return { ok: false, reason: grant.status === 429 || grant.status >= 500 ? 'unavailable' : 'grant_rejected' }
-    }
-    const authorization = record(await grant.json())
-    const token = authorization?.access_token
-    if (typeof token !== 'string' || !token.trim() || token !== token.trim()) return { ok: false, reason: 'grant_rejected' }
-
-    // Same order-read prerequisite as the installation proof, plus a catalog read grant.
-    const scope = typeof authorization?.scope === 'string' ? authorization.scope.split(',').map(value => value.trim()) : []
-    const canRead = (resource: 'orders' | 'products') => scope.includes(`read_${resource}`) || scope.includes(`write_${resource}`)
-    if (!canRead('orders') || !canRead('products')) return { ok: false, reason: 'missing_scope' }
+    const options = requestOptions()
+    const grant = await requestCatalogGrant(binding, options)
+    if (!grant.ok) return grant
 
     const response = await fetch(`https://${shop}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
       ...options,
-      headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': token },
+      headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': grant.token },
       body: JSON.stringify({ query: MEDIA_QUERY, variables: { ids } }),
     })
     if (response.status !== 200 || response.redirected) {

@@ -111,6 +111,8 @@ it.each(['read_orders', 'read_orders,read_products_extra', 'read_products'])('re
 it.each([
   [() => grant(undefined, '  '), 'grant_rejected'],
   [() => new Response('secret response', { status: 403 }), 'grant_rejected'],
+  [() => Response.json({ scope: 'read_orders,read_products', access_token: 'synthetic-admin-token' }, { status: 201 }), 'grant_rejected'],
+  [() => Response.json({ scope: 'read_orders,read_products', access_token: 'synthetic-admin-token' }, { status: 206 }), 'grant_rejected'],
   [() => new Response('secret response', { status: 429 }), 'unavailable'],
   [() => new Response('secret response', { status: 500 }), 'unavailable'],
   [() => new Response('{'), 'unavailable'],
