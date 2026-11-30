@@ -1,0 +1,34 @@
+# Shopify initial confirmation: dispatch database contract (071)
+
+Apply 068–071 in order; 071 does not depend on the unpublished 066. The RPCs are for a trusted server worker using `service_role`, not for browser or admin-session clients. The attempt table and eligibility view have no direct service or client grants. No sender, scheduler, callbacks, reminders, or production activation are included in 071.
+
+## 1. List (no reservation)
+
+`shopify_list_initial_confirmation(p_limit integer = 25, p_after_created_at timestamptz = null, p_after_account_id uuid = null, p_after_shop text = null, p_after_order_id text = null)` returns candidate rows in ascending `(shopify_created_at, account_id, shop_domain, shopify_order_id)` order. `null` limit uses 25; other limits clamp to 1–100. Omit all cursor arguments for the first page. For the next page pass all four values of the last row unchanged (preserve timestamp precision); an incomplete cursor returns no rows. Advance beyond rejected preflights when scanning a batch so they do not block newer orders. This is not a stable multi-call snapshot or a claim.
+
+Each row contains:
+
+- `account_id`, `shop_domain`, `shopify_order_id`, `shopify_created_at`, `generation`: exact order and activation fence.
+- `phone`, `confirmation_snapshot`: contact and signed data. The snapshot from 068 contains `first_name`, `product`, `total`, `address`, and `items` (`product_id`, `variant_id`). The first item must have a product ID so it can be used by the image resolver.
+- `catalog_client_id`, `shop_secret_fingerprint`, `shop_secret_ciphertext_fingerprint`, `whatsapp_config_id`, `whatsapp_phone_number_id`, `whatsapp_waba_id`, `whatsapp_token_fingerprint`, `meta_template_id`: the local identities for preflight. The two ciphertext fingerprints are SHA-256 hex of the UTF-8 stored ciphertext (Shopify `app_secret_ciphertext`, WhatsApp `access_token`). `shop_secret_fingerprint` is the existing installation secret fingerprint, not the ciphertext hash.
+- `input_fingerprint`: opaque fingerprint of the phone, snapshot and local credential/template identities. Echo it unchanged; it is not a credential or proof of remote checks.
+
+The list only includes pending signed COD intake, usable phone and snapshot, current unambiguous binding and connected WhatsApp identity as recorded by activation, and signed creation time **strictly after** the current activation cutoff. Any prior authorization disqualifies the exact order key, even if disabled and re-enabled. CRM receipt time is not used. Treat candidate data as private; no raw secret or token is returned.
+
+## 2. Preflight, then authorize immediately before the send
+
+T10b must load credentials by the exact tenant and shop and verify they match the candidate identities before use. Use `resolveConfirmationProductImage` on the signed item data with those Shopify credentials and `verifyConfirmationTemplateApproval` with that WhatsApp configuration and `expectedTemplateId: meta_template_id`. Do not authorize on missing image, unapproved/drifted template, mismatched credentials, unavailable verification, or failed rendering. Render `confirmacion_con_imagen_v2` (`es`) with the checked image header, body values `first_name`, `product`, `total`, `address` in order, and quick replies `CONFIRMAR PEDIDO`, `Modificar Datos` in order. Keep the preset copy unchanged. The DB does not perform or verify these remote checks; authorization is a trusted worker attestation.
+
+`shopify_authorize_initial_confirmation(p_account_id uuid, p_shop_domain text, p_shopify_order_id text, p_generation uuid, p_shopify_created_at timestamptz, p_input_fingerprint text)` takes the original row values. This locks account → installation → settings → WhatsApp config (same relative order as 070), then the order; it rechecks eligibility and records the first attempt in the same transaction. A committed, positively acknowledged UUID authorizes just one send by that caller. SQL `null` means stale, ineligible or already attempted. An error, timeout, or ambiguous/missing reply is not permission to send, even if the transaction might have committed. No authorization or send retries for an ambiguous outcome. Disable or credential drift committed before authorization blocks the stale candidate; after authorization the attempt cannot be revoked. Changes to provider approval outside the DB cannot be locked by this RPC.
+
+## 3. Finish without releasing the fence
+
+`shopify_finish_initial_confirmation(p_account_id uuid, p_shop_domain text, p_shopify_order_id text, p_attempt_id uuid, p_status text, p_provider_message_id text = null)` returns `true` for the first finalization of the matching `in_flight` attempt; otherwise `false`. It does not depend on current activation or credentials. Allowed outcomes:
+
+| Status | Provider message ID | Meaning |
+| --- | --- | --- |
+| `accepted` | Required, 1–512 characters with no whitespace/control characters | Meta accepted the request; not proof of delivery |
+| `failed` | Null | Definitive failure |
+| `unknown` | Null | The provider outcome is uncertain |
+
+Invalid status/ID pairs raise SQLSTATE `22023` (`Invalid initial confirmation outcome`) without a write. Absent a finish (crash, lost reply), `in_flight` is also an unknown outcome. None of these states permit a new attempt. There is no lease or automatic retry, including after failure, timeout, or reactivation. The ledger retains the unique `(account_id, shop_domain, shopify_order_id)` fence if an order or binding is recreated; deleting the owning account removes its ledger. It never changes Shopify or the CRM order status.
