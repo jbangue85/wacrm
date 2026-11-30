@@ -1,6 +1,6 @@
 # Shopify initial confirmation: dispatch database contract (071)
 
-Apply 068–071 in order; 071 does not depend on the unpublished 066. The RPCs are for a trusted server worker using `service_role`, not for browser or admin-session clients. The attempt table and eligibility view have no direct service or client grants. No sender, scheduler, callbacks, reminders, or production activation are included in 071.
+Apply 068–072 in order before enabling dispatch; 072 preserves attempt records during invitation redemption. These migrations do not depend on the unpublished 066. The RPCs are for a trusted server worker using `service_role`, not for browser or admin-session clients. The attempt table and eligibility view have no direct service or client grants. No sender, scheduler, callbacks, reminders, or production activation are included in 071.
 
 ## 1. List (no reservation)
 
