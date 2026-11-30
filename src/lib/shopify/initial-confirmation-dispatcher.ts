@@ -220,9 +220,9 @@ export async function dispatchInitialConfirmations(db: Db, checkpoint?: { curren
         totals.listUnavailable = true
         return totals
       }
-      // A slow or ineligible row gets another chance after wrapping, not at the head of every run.
-      if (checkpoint) checkpoint.current = cursor
       const prepared = await preflight(db, row, budget).catch(() => { totals.preflightUnavailable++; return null })
+      // Retry a later interrupted row next run; a first-row interruption must not block the queue.
+      if (checkpoint && (!budget.aborted || totals.scanned === 1)) checkpoint.current = cursor
       if (!prepared || budget.aborted) {
         totals.skipped++
         continue

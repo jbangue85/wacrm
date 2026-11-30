@@ -9,6 +9,7 @@ export const maxDuration = 30
 
 const CHECKPOINT_HEADER = 'x-shopify-dispatch-checkpoint'
 const PURPOSE = 'shopify-initial-dispatch-v1'
+const ORDER_ID = /^(?:gid:\/\/shopify\/Order\/)?[1-9][0-9]{0,19}$/
 const reply = (body: object, status = 200, checkpoint?: string) => Response.json(body, {
   status, headers: { 'Cache-Control': 'no-store', ...(checkpoint && { [CHECKPOINT_HEADER]: checkpoint }) },
 })
@@ -23,12 +24,13 @@ function readCheckpoint(header: string | null): DispatchCursor | null {
   const [purpose, p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id] = values
   if (purpose !== PURPOSE || !/^\d{4}-\d{2}-\d{2}T[0-9:.+-]{8,24}(?:Z)?$/.test(p_after_created_at) ||
       !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(p_after_account_id) || !SHOP_DOMAIN.test(p_after_shop) ||
-      !/^gid:\/\/shopify\/Order\/[1-9][0-9]{0,19}$/.test(p_after_order_id)) throw new Error('Invalid checkpoint')
+      !ORDER_ID.test(p_after_order_id)) throw new Error('Invalid checkpoint')
   return { p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id }
 }
 
 function checkpointValue(cursor: DispatchCursor) {
   const { p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id } = cursor
+  if (!ORDER_ID.test(p_after_order_id)) throw new Error('Invalid checkpoint')
   return JSON.stringify([PURPOSE, p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id])
 }
 

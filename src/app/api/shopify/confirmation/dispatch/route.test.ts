@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { POST } from './route'
+import { encrypt } from '@/lib/whatsapp/encryption'
 
 const { admin, dispatch } = vi.hoisted(() => ({ admin: vi.fn(), dispatch: vi.fn() }))
 vi.mock('@/lib/automations/admin-client', () => ({ supabaseAdmin: admin }))
@@ -18,7 +19,7 @@ beforeEach(() => {
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'mock-service-key')
   vi.stubEnv('WHATSAPP_TEMPLATES_DRY_RUN', '')
 })
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => { vi.unstubAllEnvs(); dispatch.mockReset(); admin.mockReset() })
 
 it.each([undefined, 'short', 'mock-cron-secreT'])('rejects an invalid cron header %s without dispatch', async secret => {
   const result = await call(secret)
@@ -64,6 +65,33 @@ it.each([null, 'forged', `${'a'.repeat(24)}:00:${'a'.repeat(32)}`])('rejects a m
   expect(await result.json()).toEqual({ error: 'invalid dispatch checkpoint' })
   expect(admin).not.toHaveBeenCalled()
   expect(dispatch).not.toHaveBeenCalled()
+})
+
+it.each(['42', '9007199254740993', 'gid://shopify/Order/42'])('round-trips order ID %s without normalization', async orderId => {
+  const cursor = { p_after_created_at: '2026-12-01T02:03:04.123456+00:00',
+    p_after_account_id: '0adac47d-e798-48b4-8097-d675bcfb0090', p_after_shop: 'fixture.myshopify.com', p_after_order_id: orderId }
+  dispatch.mockImplementationOnce(async (_, checkpoint) => { checkpoint.current = cursor; return { listUnavailable: false } })
+    .mockResolvedValueOnce({ listUnavailable: false })
+  const first = await call('mock-cron-secret')
+  expect(first.status).toBe(200)
+  const second = await call('mock-cron-secret', first.headers.get(checkpointHeader))
+  expect(second.status).toBe(200)
+  expect(dispatch.mock.calls[1][1]).toEqual({ current: cursor })
+})
+
+it.each(['0', '00', '01', 'gid://shopify/Order/0', '-1', 'abc', '123456789012345678901'])('rejects invalid order ID %s on read and write', async orderId => {
+  const cursor = { p_after_created_at: '2026-12-01T02:03:04.123456+00:00',
+    p_after_account_id: '0adac47d-e798-48b4-8097-d675bcfb0090', p_after_shop: 'fixture.myshopify.com', p_after_order_id: orderId }
+  const token = encrypt(JSON.stringify(['shopify-initial-dispatch-v1', ...Object.values(cursor)]))
+  const read = await call('mock-cron-secret', token)
+  expect(read.status).toBe(400)
+  expect(await read.json()).toEqual({ error: 'invalid dispatch checkpoint' })
+  expect(dispatch).not.toHaveBeenCalled()
+  dispatch.mockImplementationOnce(async (_, checkpoint) => { checkpoint.current = cursor; return { listUnavailable: false } })
+  const write = await call('mock-cron-secret')
+  expect(write.status).toBe(503)
+  expect(write.headers.get(checkpointHeader)).toBeNull()
+  expect(await write.json()).toEqual({ error: 'dispatch unavailable' })
 })
 
 it('returns an opaque checkpoint the next authenticated run can consume', async () => {

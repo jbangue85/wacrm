@@ -92,6 +92,26 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
+it.each([true, false])('deadline interruption at later position=%s preserves fairness', async later => {
+  const deadline = new AbortController()
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 20_000 ? deadline.signal : timeout(ms))
+  const earlier = { ...candidate, shopify_order_id: '41', phone: 'invalid' }
+  const interrupted = { ...candidate, shopify_order_id: '42' }
+  const checkpoint: { current: import('./initial-confirmation-dispatcher').DispatchCursor | null } = { current: null }
+  const first = database({ pages: [later ? [earlier, interrupted] : [interrupted]] })
+  fetchMock.mockImplementationOnce(() => { deadline.abort(); return new Promise(() => {}) })
+  expect(await dispatchInitialConfirmations(first.db, checkpoint)).toMatchObject({ scanned: later ? 2 : 1, skipped: later ? 2 : 1, preflightUnavailable: 1, accepted: 0 })
+  expect(checkpoint.current?.p_after_order_id).toBe(later ? '41' : '42')
+  expect(first.rpc).toHaveBeenCalledTimes(1)
+  vi.restoreAllMocks()
+  const next = database({ pages: [[{ ...candidate, shopify_order_id: later ? '42' : '43' }]] })
+  providers()
+  fetchMock.mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid.resumed' }] }))
+  expect(await dispatchInitialConfirmations(next.db, checkpoint)).toMatchObject({ scanned: 1, accepted: 1 })
+  expect(next.rpc.mock.calls[0][1]).toMatchObject({ p_after_order_id: later ? '41' : '42' })
+})
+
 it('resumes past a persistent rejected tenant prefix and sends the next workspace order', async () => {
   const blocked = 'd9e20da4-a2e1-481d-989b-64e0783feaf0'
   const older = Array.from({ length: 15 }, (_, i) => ({ ...candidate, account_id: blocked,
