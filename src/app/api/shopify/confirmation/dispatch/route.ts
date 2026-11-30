@@ -1,13 +1,36 @@
 import { timingSafeEqual } from 'node:crypto'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
-import { dispatchInitialConfirmations } from '@/lib/shopify/initial-confirmation-dispatcher'
+import { dispatchInitialConfirmations, type DispatchCursor } from '@/lib/shopify/initial-confirmation-dispatcher'
+import { SHOP_DOMAIN } from '@/lib/shopify/installation'
+import { decrypt, encrypt } from '@/lib/whatsapp/encryption'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30
 
-const reply = (body: object, status = 200) => Response.json(body, {
-  status, headers: { 'Cache-Control': 'no-store' },
+const CHECKPOINT_HEADER = 'x-shopify-dispatch-checkpoint'
+const PURPOSE = 'shopify-initial-dispatch-v1'
+const reply = (body: object, status = 200, checkpoint?: string) => Response.json(body, {
+  status, headers: { 'Cache-Control': 'no-store', ...(checkpoint && { [CHECKPOINT_HEADER]: checkpoint }) },
 })
+
+function readCheckpoint(header: string | null): DispatchCursor | null {
+  if (header === 'start') return null
+  // Only authenticated GCM tokens; the generic decrypt helper also accepts legacy CBC.
+  if (!header || !/^[a-f0-9]{24}:(?:[a-f0-9]{2}){1,512}:[a-f0-9]{32}$/.test(header)) throw new Error('Invalid checkpoint')
+  const values: unknown = JSON.parse(decrypt(header))
+  if (!Array.isArray(values) || values.length !== 5 || !values.every(value => typeof value === 'string')) throw new Error('Invalid checkpoint')
+  const [purpose, p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id] = values
+  if (purpose !== PURPOSE || !/^\d{4}-\d{2}-\d{2}T[0-9:.+-]{8,24}(?:Z)?$/.test(p_after_created_at) ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(p_after_account_id) || !SHOP_DOMAIN.test(p_after_shop) ||
+      !/^gid:\/\/shopify\/Order\/[1-9][0-9]{0,19}$/.test(p_after_order_id)) throw new Error('Invalid checkpoint')
+  return { p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id }
+}
+
+function writeCheckpoint(cursor: DispatchCursor | null) {
+  if (!cursor) return 'start'
+  const { p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id } = cursor
+  return encrypt(JSON.stringify([PURPOSE, p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id]))
+}
 
 export async function POST(request: Request) {
   const expected = process.env.AUTOMATION_CRON_SECRET
@@ -26,9 +49,17 @@ export async function POST(request: Request) {
     return reply({ error: 'dispatch not configured' }, 503)
   }
 
+  let current: DispatchCursor | null
   try {
-    const results = await dispatchInitialConfirmations(supabaseAdmin())
-    return reply(results, results.listUnavailable ? 503 : 200)
+    current = readCheckpoint(request.headers.get(CHECKPOINT_HEADER))
+  } catch {
+    return reply({ error: 'invalid dispatch checkpoint' }, 400)
+  }
+
+  try {
+    const checkpoint = { current }
+    const results = await dispatchInitialConfirmations(supabaseAdmin(), checkpoint)
+    return reply(results, results.listUnavailable ? 503 : 200, writeCheckpoint(checkpoint.current))
   } catch {
     // Never expose candidate data, credentials or raw provider/database errors.
     return reply({ error: 'dispatch unavailable' }, 503)

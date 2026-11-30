@@ -184,12 +184,12 @@ async function sendOnce({ url, headers, body }: Prepared): Promise<Outcome> {
   }
 }
 
-type Cursor = { p_after_created_at: string; p_after_account_id: string; p_after_shop: string; p_after_order_id: string }
+export type DispatchCursor = { p_after_created_at: string; p_after_account_id: string; p_after_shop: string; p_after_order_id: string }
 
-export async function dispatchInitialConfirmations(db: Db) {
+export async function dispatchInitialConfirmations(db: Db, checkpoint?: { current: DispatchCursor | null }) {
   const totals = { scanned: 0, skipped: 0, authorizationUnknown: 0, accepted: 0, failed: 0, unknown: 0, finishUnconfirmed: 0, listUnavailable: false }
   const budget = AbortSignal.timeout(PRE_AUTHORIZE_MS)
-  let cursor: Cursor | undefined
+  let cursor = checkpoint?.current ?? undefined
   for (let page = 0; page < MAX_PAGES && !budget.aborted; page++) {
     const listSignal = AbortSignal.any([budget, AbortSignal.timeout(DB_TIMEOUT_MS)])
     let rows: Candidate[]
@@ -212,6 +212,8 @@ export async function dispatchInitialConfirmations(db: Db) {
         totals.listUnavailable = true
         return totals
       }
+      // A slow or ineligible row gets another chance after wrapping, not at the head of every run.
+      if (checkpoint) checkpoint.current = cursor
       const prepared = await preflight(db, row, budget).catch(() => null)
       if (!prepared || budget.aborted) {
         totals.skipped++
@@ -247,7 +249,10 @@ export async function dispatchInitialConfirmations(db: Db) {
         totals.finishUnconfirmed++
       }
     }
-    if (rows.length < PAGE_SIZE) break
+    if (rows.length < PAGE_SIZE && !budget.aborted) {
+      if (checkpoint) checkpoint.current = null
+      break
+    }
   }
   return totals
 }

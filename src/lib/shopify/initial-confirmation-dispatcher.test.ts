@@ -92,6 +92,26 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
+it('resumes past a persistent rejected tenant prefix and sends the next workspace order', async () => {
+  const blocked = 'd9e20da4-a2e1-481d-989b-64e0783feaf0'
+  const older = Array.from({ length: 15 }, (_, i) => ({ ...candidate, account_id: blocked,
+    shopify_order_id: `gid://shopify/Order/${i + 100}`, phone: 'unusable' }))
+  const first = database({ pages: [older.slice(0, 5), older.slice(5, 10), older.slice(10)] })
+  const checkpoint = { current: null }
+  expect(await dispatchInitialConfirmations(first.db, checkpoint)).toMatchObject({ scanned: 15, skipped: 15, accepted: 0 })
+  expect(fetchMock).not.toHaveBeenCalled()
+  const second = database()
+  providers()
+  fetchMock.mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid.resumed' }] }))
+  expect(await dispatchInitialConfirmations(second.db, checkpoint)).toMatchObject({ scanned: 1, accepted: 1 })
+  expect(second.rpc).toHaveBeenNthCalledWith(1, 'shopify_list_initial_confirmation', {
+    p_limit: 5, p_after_created_at: candidate.shopify_created_at, p_after_account_id: blocked,
+    p_after_shop: shop_domain, p_after_order_id: older[14].shopify_order_id,
+  })
+  expect(fetchMock.mock.calls.filter(([url]) => url === messages)).toHaveLength(1)
+  expect(checkpoint.current).toBeNull()
+})
+
 it('renders the exact variant image and signed values, rechecks Meta, authorizes last, and sends exactly once', async () => {
   const { db, rpc } = database()
   providers()

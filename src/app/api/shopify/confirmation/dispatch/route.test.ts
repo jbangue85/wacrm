@@ -5,8 +5,10 @@ const { admin, dispatch } = vi.hoisted(() => ({ admin: vi.fn(), dispatch: vi.fn(
 vi.mock('@/lib/automations/admin-client', () => ({ supabaseAdmin: admin }))
 vi.mock('@/lib/shopify/initial-confirmation-dispatcher', () => ({ dispatchInitialConfirmations: dispatch }))
 
-const call = (secret?: string) => POST(new Request('https://example.test/api/shopify/confirmation/dispatch', {
-  method: 'POST', headers: secret === undefined ? {} : { 'x-cron-secret': secret },
+const checkpointHeader = 'x-shopify-dispatch-checkpoint'
+const call = (secret?: string, checkpoint: string | null = 'start') => POST(new Request('https://example.test/api/shopify/confirmation/dispatch', {
+  method: 'POST', headers: { ...(secret !== undefined && { 'x-cron-secret': secret }),
+    ...(checkpoint !== null && { [checkpointHeader]: checkpoint }) },
   body: '{"account_id":"untrusted","limit":1000}',
 }))
 
@@ -52,7 +54,33 @@ it('uses the service client only and returns the aggregate, ignoring caller inpu
   expect(result.status).toBe(200)
   expect(result.headers.get('cache-control')).toBe('no-store')
   expect(await result.json()).toEqual(counters)
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith(db)
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(db, { current: null })
+  expect(result.headers.get(checkpointHeader)).toBe('start')
+})
+
+it.each([null, 'forged', `${'a'.repeat(24)}:00:${'a'.repeat(32)}`])('rejects a missing or forged checkpoint without dispatch', async checkpoint => {
+  const result = await call('mock-cron-secret', checkpoint)
+  expect(result.status).toBe(400)
+  expect(await result.json()).toEqual({ error: 'invalid dispatch checkpoint' })
+  expect(admin).not.toHaveBeenCalled()
+  expect(dispatch).not.toHaveBeenCalled()
+})
+
+it('returns an opaque checkpoint the next authenticated run can consume', async () => {
+  const cursor = { p_after_created_at: '2026-12-01T02:03:04.123456+00:00',
+    p_after_account_id: '0adac47d-e798-48b4-8097-d675bcfb0090', p_after_shop: 'fixture.myshopify.com',
+    p_after_order_id: 'gid://shopify/Order/42' }
+  const aggregate = { scanned: 15, skipped: 15, listUnavailable: false }
+  dispatch.mockImplementationOnce(async (_, checkpoint) => { checkpoint.current = cursor; return aggregate })
+    .mockResolvedValueOnce(aggregate)
+  const first = await call('mock-cron-secret')
+  const value = first.headers.get(checkpointHeader)
+  expect(value).toMatch(/^[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/)
+  expect(value).not.toContain(cursor.p_after_shop)
+  expect(await first.json()).toEqual(aggregate)
+  const second = await call('mock-cron-secret', value)
+  expect(second.status).toBe(200)
+  expect(dispatch.mock.calls[1][1]).toEqual({ current: cursor })
 })
 
 it('returns an aggregate 503 when listing fails', async () => {
