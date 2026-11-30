@@ -85,9 +85,12 @@ test('rejects a private state directory beneath a writable non-sticky ancestor',
 test('CLI runs via a symlink rather than returning silent success', async t => {
   const path = join(await fixture(t), 'runner.mjs')
   await symlink(new URL('./shopify-confirmation-dispatch.mjs', import.meta.url), path)
-  const result = spawnSync(process.execPath, [path, '--run'], { encoding: 'utf8', env: {} })
-  assert.equal(result.status, 1)
-  assert.equal(result.stderr, 'Dispatch failed.\n')
+  for (const flags of [[], ['--preserve-symlinks-main']]) {
+    const result = spawnSync(process.execPath, [...flags, path, '--run'], { encoding: 'utf8', env: {} })
+    assert.equal(result.status, 1, flags.join(' '))
+    assert.equal(result.stdout, '')
+    assert.equal(result.stderr, 'Dispatch failed.\n')
+  }
 })
 
 test('CLI defaults to help and rejects unknown arguments without secrets', () => {

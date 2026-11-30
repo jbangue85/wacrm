@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { lstat, open, mkdir, rmdir, realpath, rename, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
 const header = 'x-shopify-dispatch-checkpoint'
 const valid = value => value === 'start' || /^[a-f0-9]{24}:(?:[a-f0-9]{2}){1,512}:[a-f0-9]{32}$/.test(value)
@@ -63,7 +63,8 @@ export async function run(env = process.env, fetchImpl = fetch) {
   } finally { await rmdir(lock) }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(await realpath(process.argv[1])).href) {
+// Node may preserve the entrypoint symlink in import.meta.url.
+if (process.argv[1] && await realpath(fileURLToPath(import.meta.url)) === await realpath(process.argv[1])) {
   const args = process.argv.slice(2)
   if (args.length === 0 || (args.length === 1 && args[0] === '--help')) {
     console.log('Usage: node scripts/shopify-confirmation-dispatch.mjs --run')
