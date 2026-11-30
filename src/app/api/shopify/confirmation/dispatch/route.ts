@@ -26,10 +26,9 @@ function readCheckpoint(header: string | null): DispatchCursor | null {
   return { p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id }
 }
 
-function writeCheckpoint(cursor: DispatchCursor | null) {
-  if (!cursor) return 'start'
+function checkpointValue(cursor: DispatchCursor) {
   const { p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id } = cursor
-  return encrypt(JSON.stringify([PURPOSE, p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id]))
+  return JSON.stringify([PURPOSE, p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id])
 }
 
 export async function POST(request: Request) {
@@ -57,12 +56,12 @@ export async function POST(request: Request) {
   }
 
   try {
+    const original = current && checkpointValue(current)
     const checkpoint = { current }
     const results = await dispatchInitialConfirmations(supabaseAdmin(), checkpoint)
-    const next = results.listUnavailable
-      ? checkpoint.current && checkpoint.current !== current ? writeCheckpoint(checkpoint.current) : undefined
-      : writeCheckpoint(checkpoint.current)
-    return reply(results, results.listUnavailable ? 503 : 200, next)
+    const next = checkpoint.current && checkpointValue(checkpoint.current)
+    if (results.listUnavailable) return reply(results, 503, next && next !== original ? encrypt(next) : undefined)
+    return reply(results, 200, next ? encrypt(next) : 'start')
   } catch {
     // Never expose candidate data, credentials or raw provider/database errors.
     return reply({ error: 'dispatch unavailable' }, 503)

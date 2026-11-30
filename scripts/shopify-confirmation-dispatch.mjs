@@ -31,7 +31,7 @@ export async function run(env = process.env, fetchImpl = fetch) {
     let current = 'start'
     let file
     try {
-      file = await open(checkpoint, constants.O_RDONLY | constants.O_NOFOLLOW)
+      file = await open(checkpoint, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
       const stat = await file.stat()
       if (!secure(stat, false) || stat.size > 1100) throw Error('state')
       current = await file.readFile('utf8')

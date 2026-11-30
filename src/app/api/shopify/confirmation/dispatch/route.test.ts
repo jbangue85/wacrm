@@ -99,7 +99,11 @@ it('returns partial scan progress on 503, then omits it when the scan does not a
   const partial = { scanned: 5, skipped: 5, listUnavailable: true }
   const unavailable = { scanned: 0, skipped: 0, listUnavailable: true }
   dispatch.mockImplementationOnce(async (_, checkpoint) => { checkpoint.current = cursor; return partial })
-    .mockResolvedValueOnce(unavailable)
+    .mockImplementationOnce(async (_, checkpoint) => { checkpoint.current = { ...cursor }; return unavailable })
+    .mockImplementationOnce(async (_, checkpoint) => {
+      checkpoint.current.p_after_order_id = 'gid://shopify/Order/43'
+      return partial
+    })
   const first = await call('mock-cron-secret')
   expect(first.status).toBe(503)
   expect(await first.json()).toEqual(partial)
@@ -112,6 +116,11 @@ it('returns partial scan progress on 503, then omits it when the scan does not a
   expect(second.status).toBe(503)
   expect(second.headers.get(checkpointHeader)).toBeNull()
   expect(await second.json()).toEqual(unavailable)
+
+  const third = await call('mock-cron-secret', checkpoint)
+  expect(third.status).toBe(503)
+  expect(third.headers.get(checkpointHeader)).toMatch(/^[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/)
+  expect(await third.json()).toEqual(partial)
 })
 
 it('suppresses exception text', async () => {

@@ -10,6 +10,11 @@ const token = `${'a'.repeat(24)}:aa:${'b'.repeat(32)}`
 const env = dir => ({ SHOPIFY_CONFIRMATION_DISPATCH_ORIGIN: 'https://example.test', AUTOMATION_CRON_SECRET: 'secret', SHOPIFY_CONFIRMATION_DISPATCH_STATE_DIR: dir })
 async function fixture(t) { const dir = await mkdtemp(join(tmpdir(), 'shopify-adapter-')); t.after(() => rm(dir, { recursive: true, force: true })); return dir }
 
+test('opens existing checkpoint with nonblocking and no-follow flags', async () => {
+  const source = await readFile(new URL('./shopify-confirmation-dispatch.mjs', import.meta.url), 'utf8')
+  assert.match(source, /open\(checkpoint,\s*constants\.O_RDONLY\s*\|\s*constants\.O_NOFOLLOW\s*\|\s*constants\.O_NONBLOCK\)/)
+})
+
 test('sends start then persists and reuses opaque checkpoint', async t => {
   const dir = await fixture(t); const calls = []
   const fetch = async (url, options) => { calls.push([url, options]); return new Response(null, { status: 200, headers: { 'x-shopify-dispatch-checkpoint': token } }) }
