@@ -35,7 +35,7 @@ const key = { p_account_id: account_id, p_shop_domain: shop_domain, p_shopify_or
 const authorizeArgs = { ...key, p_generation: candidate.generation,
   p_shopify_created_at: candidate.shopify_created_at, p_input_fingerprint: candidate.input_fingerprint }
 const messages = 'https://graph.facebook.com/v21.0/456/messages'
-const stats = { scanned: 1, skipped: 0, authorizationUnknown: 0, accepted: 0, failed: 0, unknown: 0, finishUnconfirmed: 0, listUnavailable: false }
+const stats = { scanned: 1, skipped: 0, preflightUnavailable: 0, authorizationUnknown: 0, accepted: 0, failed: 0, unknown: 0, finishUnconfirmed: 0, listUnavailable: false }
 const events: string[] = []
 const params = vi.fn()
 const fetchMock = vi.fn<typeof fetch>()
@@ -53,7 +53,7 @@ function query(read: () => unknown) {
   return builder
 }
 
-function database({ pages = [[candidate]], shopRow = shop, configRow = config, authorization = result(attempt), finish = result(true), beforeAuthorization = () => {} } = {}) {
+function database({ pages = [[candidate]], shopRow = shop, configRow = config, readError = '', authorization = result(attempt), finish = result(true), beforeAuthorization = () => {} } = {}) {
   let page = 0
   const rpc = vi.fn((name: string, args: unknown) => query(() => {
     events.push(name)
@@ -67,7 +67,7 @@ function database({ pages = [[candidate]], shopRow = shop, configRow = config, a
   }))
   const from = vi.fn((name: string) => query(() => {
     events.push(name)
-    return result(name === 'shopify_cod_installations' ? shopRow : configRow)
+    return result(name === 'shopify_cod_installations' ? shopRow : configRow, name === readError ? 'unavailable' : null)
   }))
   return { db: { rpc, from } as unknown as ReturnType<typeof supabaseAdmin>, rpc, from }
 }
@@ -110,6 +110,66 @@ it('resumes past a persistent rejected tenant prefix and sends the next workspac
   })
   expect(fetchMock.mock.calls.filter(([url]) => url === messages)).toHaveLength(1)
   expect(checkpoint.current).toBeNull()
+})
+
+it.each(['unapproved', 'image'])('advances beyond persistent %s preflight rejections and wraps', async reason => {
+  const older = Array.from({ length: 15 }, (_, i) => ({ ...candidate, shopify_order_id: `gid://shopify/Order/${100 + i}` }))
+  const first = database({ pages: [older.slice(0, 5), older.slice(5, 10), older.slice(10)] })
+  for (const ignored of older) {
+    void ignored
+    if (reason === 'unapproved') providers({ meta: { ...approved, status: 'PAUSED' } })
+    else {
+      fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'mock-catalog-token', scope: 'read_orders,read_products' }))
+        .mockResolvedValueOnce(Response.json({ data: { nodes: [
+          { id: product_id, featuredMedia: { __typename: 'MediaImage', image: { url: image.replace('.jpg', '.webp') } } },
+          { id: variant_id, product: { id: product_id }, image: { url: image.replace('.jpg', '.webp') } },
+        ] } }))
+    }
+  }
+  const checkpoint = { current: null }
+  expect(await dispatchInitialConfirmations(first.db, checkpoint)).toMatchObject({ scanned: 15, skipped: 15, preflightUnavailable: 0 })
+  expect(first.rpc).toHaveBeenCalledTimes(3)
+  const second = database()
+  providers()
+  fetchMock.mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid.resumed' }] }))
+  expect(await dispatchInitialConfirmations(second.db, checkpoint)).toMatchObject({ scanned: 1, accepted: 1 })
+  expect(second.rpc.mock.calls[0][1]).toMatchObject({ p_after_order_id: older[14].shopify_order_id })
+  expect(checkpoint.current).toBeNull()
+})
+
+it.each(['shopify_cod_installations', 'whatsapp_config'])('reports DB read errors on %s without authorizing', async readError => {
+  const { db, rpc } = database({ readError })
+  expect(await dispatchInitialConfirmations(db)).toEqual({ ...stats, skipped: 1, preflightUnavailable: 1 })
+  expect(rpc).toHaveBeenCalledTimes(1)
+  expect(fetchMock).not.toHaveBeenCalled()
+})
+
+it.each([429, 503])('reports an unavailable image HEAD on HTTP %s without authorization', async status => {
+  const { db, rpc } = database()
+  providers()
+  fetchMock.mockReset().mockResolvedValueOnce(Response.json({ access_token: 'mock-catalog-token', scope: 'read_orders,read_products' }))
+    .mockResolvedValueOnce(Response.json({ data: { nodes: [
+      { id: product_id, featuredMedia: { __typename: 'MediaImage', image: { url: image } } },
+      { id: variant_id, product: { id: product_id }, image: { url: image } },
+    ] } })).mockResolvedValueOnce(new Response(null, { status }))
+  expect(await dispatchInitialConfirmations(db)).toEqual({ ...stats, skipped: 1, preflightUnavailable: 1 })
+  expect(rpc).toHaveBeenCalledTimes(1)
+})
+
+it('reports unavailable catalog and Meta verification separately from ordinary skips', async () => {
+  const first = database()
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }))
+  expect(await dispatchInitialConfirmations(first.db)).toEqual({ ...stats, skipped: 1, preflightUnavailable: 1 })
+  const second = database()
+  providers()
+  fetchMock.mockReset().mockResolvedValueOnce(Response.json({ access_token: 'mock-catalog-token', scope: 'read_orders,read_products' }))
+    .mockResolvedValueOnce(Response.json({ data: { nodes: [
+      { id: product_id }, { id: variant_id, product: { id: product_id }, image: { url: image } },
+    ] } })).mockResolvedValueOnce(new Response(null, { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '100' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+  expect(await dispatchInitialConfirmations(second.db)).toEqual({ ...stats, skipped: 1, preflightUnavailable: 1 })
+  expect(first.rpc).toHaveBeenCalledTimes(1)
+  expect(second.rpc).toHaveBeenCalledTimes(1)
 })
 
 it('renders the exact variant image and signed values, rechecks Meta, authorizes last, and sends exactly once', async () => {

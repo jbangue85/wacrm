@@ -18,6 +18,7 @@ function readCheckpoint(header: string | null): DispatchCursor | null {
   // Only authenticated GCM tokens; the generic decrypt helper also accepts legacy CBC.
   if (!header || !/^[a-f0-9]{24}:(?:[a-f0-9]{2}){1,512}:[a-f0-9]{32}$/.test(header)) throw new Error('Invalid checkpoint')
   const values: unknown = JSON.parse(decrypt(header))
+  if (Array.isArray(values) && values.length === 1 && values[0] === PURPOSE) return null
   if (!Array.isArray(values) || values.length !== 5 || !values.every(value => typeof value === 'string')) throw new Error('Invalid checkpoint')
   const [purpose, p_after_created_at, p_after_account_id, p_after_shop, p_after_order_id] = values
   if (purpose !== PURPOSE || !/^\d{4}-\d{2}-\d{2}T[0-9:.+-]{8,24}(?:Z)?$/.test(p_after_created_at) ||
@@ -60,7 +61,11 @@ export async function POST(request: Request) {
     const checkpoint = { current }
     const results = await dispatchInitialConfirmations(supabaseAdmin(), checkpoint)
     const next = checkpoint.current && checkpointValue(checkpoint.current)
-    if (results.listUnavailable) return reply(results, 503, next && next !== original ? encrypt(next) : undefined)
+    if (results.listUnavailable || results.preflightUnavailable > 0) {
+      const advanced = next !== original
+      // The adapter intentionally rejects literal start on 503; authenticate a wrap marker instead.
+      return reply(results, 503, advanced ? encrypt(next ?? JSON.stringify([PURPOSE])) : undefined)
+    }
     return reply(results, 200, next ? encrypt(next) : 'start')
   } catch {
     // Never expose candidate data, credentials or raw provider/database errors.

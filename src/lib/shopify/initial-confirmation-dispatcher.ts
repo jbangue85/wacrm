@@ -77,6 +77,7 @@ async function checkImage(url: string, budget: AbortSignal) {
     const response = await fetch(url, { method: 'HEAD', cache: 'no-store', redirect: 'error', credentials: 'omit', signal })
     void response.body?.cancel().catch(() => {})
     const length = response.headers.get('content-length')
+    if (response.status === 429 || response.status >= 500) throw new Error('Image unavailable')
     return response.status === 200 && !response.redirected &&
       response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() === expectedMime &&
       matches(length, /^[1-9][0-9]*$/) && Number(length) <= MAX_IMAGE_BYTES
@@ -98,8 +99,9 @@ async function preflight(db: Db, row: Candidate, budget: AbortSignal): Promise<P
   const installation = await beforeDeadline(shopSignal, () => db.from('shopify_cod_installations')
     .select('account_id, shop_domain, cod_gateway, app_secret_ciphertext, app_secret_fingerprint, confirmation_catalog_client_id, confirmation_catalog_secret_fingerprint')
     .match({ account_id, shop_domain }).abortSignal(shopSignal).maybeSingle().retry(false))
+  if (installation.error) throw new Error('Installation unavailable')
   const shop = record(installation.data)
-  if (installation.error || !shop || shop.account_id !== account_id || shop.shop_domain !== shop_domain ||
+  if (!shop || shop.account_id !== account_id || shop.shop_domain !== shop_domain ||
       shop.confirmation_catalog_client_id !== clientId || shop.app_secret_fingerprint !== row.shop_secret_fingerprint ||
       shop.confirmation_catalog_secret_fingerprint !== row.shop_secret_fingerprint ||
       typeof shop.app_secret_ciphertext !== 'string' || sha256(shop.app_secret_ciphertext) !== row.shop_secret_ciphertext_fingerprint) return null
@@ -110,8 +112,9 @@ async function preflight(db: Db, row: Candidate, budget: AbortSignal): Promise<P
   const whatsapp = await beforeDeadline(configSignal, () => db.from('whatsapp_config')
     .select('account_id, status, id, waba_id, phone_number_id, access_token')
     .match({ account_id, id: configId, status: 'connected' }).abortSignal(configSignal).maybeSingle().retry(false))
+  if (whatsapp.error) throw new Error('WhatsApp config unavailable')
   const config = record(whatsapp.data)
-  if (whatsapp.error || !config || config.account_id !== account_id || config.id !== configId || config.status !== 'connected' ||
+  if (!config || config.account_id !== account_id || config.id !== configId || config.status !== 'connected' ||
       config.waba_id !== wabaId || config.phone_number_id !== phoneId || typeof config.access_token !== 'string' ||
       sha256(config.access_token) !== row.whatsapp_token_fingerprint) return null
   const accessToken = decrypt(config.access_token)
@@ -120,7 +123,11 @@ async function preflight(db: Db, row: Candidate, budget: AbortSignal): Promise<P
   const image = await beforeDeadline(budget, () => resolveConfirmationProductImage({
     accountId: account_id, shop: shop_domain, items: snapshot.items as Parameters<typeof resolveConfirmationProductImage>[0]['items'],
   }, { accountId: binding.account, shop: binding.shop, clientId, appSecret: binding.secret }))
-  if (!image.ok || !(await checkImage(image.url, budget))) return null
+  if (!image.ok) {
+    if (image.reason === 'unavailable') throw new Error('Catalog unavailable')
+    return null
+  }
+  if (!(await checkImage(image.url, budget))) return null
 
   // Static QUICK_REPLY buttons are part of the Meta template. No order data or new reply
   // behavior is attached; exact-order reply handling belongs to a separate change.
@@ -134,6 +141,7 @@ async function preflight(db: Db, row: Candidate, budget: AbortSignal): Promise<P
     }),
   }
   const approval = await beforeDeadline(budget, () => verifyConfirmationTemplateApproval({ wabaId, accessToken, expectedTemplateId }))
+  if (!approval.approved && approval.reason === 'unavailable') throw new Error('Approval unavailable')
   return approval.approved && approval.templateId === expectedTemplateId ? request : null
 }
 
@@ -187,7 +195,7 @@ async function sendOnce({ url, headers, body }: Prepared): Promise<Outcome> {
 export type DispatchCursor = { p_after_created_at: string; p_after_account_id: string; p_after_shop: string; p_after_order_id: string }
 
 export async function dispatchInitialConfirmations(db: Db, checkpoint?: { current: DispatchCursor | null }) {
-  const totals = { scanned: 0, skipped: 0, authorizationUnknown: 0, accepted: 0, failed: 0, unknown: 0, finishUnconfirmed: 0, listUnavailable: false }
+  const totals = { scanned: 0, skipped: 0, preflightUnavailable: 0, authorizationUnknown: 0, accepted: 0, failed: 0, unknown: 0, finishUnconfirmed: 0, listUnavailable: false }
   const budget = AbortSignal.timeout(PRE_AUTHORIZE_MS)
   let cursor = checkpoint?.current ?? undefined
   for (let page = 0; page < MAX_PAGES && !budget.aborted; page++) {
@@ -214,7 +222,7 @@ export async function dispatchInitialConfirmations(db: Db, checkpoint?: { curren
       }
       // A slow or ineligible row gets another chance after wrapping, not at the head of every run.
       if (checkpoint) checkpoint.current = cursor
-      const prepared = await preflight(db, row, budget).catch(() => null)
+      const prepared = await preflight(db, row, budget).catch(() => { totals.preflightUnavailable++; return null })
       if (!prepared || budget.aborted) {
         totals.skipped++
         continue

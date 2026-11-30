@@ -121,6 +121,29 @@ it('returns partial scan progress on 503, then omits it when the scan does not a
   expect(third.status).toBe(503)
   expect(third.headers.get(checkpointHeader)).toMatch(/^[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/)
   expect(await third.json()).toEqual(partial)
+  const mutated = third.headers.get(checkpointHeader)
+  dispatch.mockResolvedValueOnce({ scanned: 0, skipped: 0, listUnavailable: false })
+  const fourth = await call('mock-cron-secret', mutated)
+  expect(fourth.status).toBe(200)
+  expect(dispatch.mock.calls[3][1]).toEqual({ current: { ...cursor, p_after_order_id: 'gid://shopify/Order/43' } })
+})
+
+it('signals preflight outage and returns a wrap checkpoint on exhausted tail', async () => {
+  const cursor = { p_after_created_at: '2026-12-01T02:03:04.123456+00:00',
+    p_after_account_id: '0adac47d-e798-48b4-8097-d675bcfb0090', p_after_shop: 'fixture.myshopify.com',
+    p_after_order_id: 'gid://shopify/Order/42' }
+  dispatch.mockImplementationOnce(async (_, checkpoint) => { checkpoint.current = cursor; return { listUnavailable: false, preflightUnavailable: 0 } })
+    .mockImplementationOnce(async (_, checkpoint) => { checkpoint.current = null; return { listUnavailable: false, preflightUnavailable: 1 } })
+  const first = await call('mock-cron-secret')
+  const second = await call('mock-cron-secret', first.headers.get(checkpointHeader))
+  expect(second.status).toBe(503)
+  const wrapped = second.headers.get(checkpointHeader)
+  expect(wrapped).toMatch(/^[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/)
+  expect(await second.json()).toEqual({ listUnavailable: false, preflightUnavailable: 1 })
+  dispatch.mockResolvedValueOnce({ listUnavailable: false, preflightUnavailable: 0 })
+  const third = await call('mock-cron-secret', wrapped)
+  expect(third.status).toBe(200)
+  expect(dispatch.mock.calls[2][1]).toEqual({ current: null })
 })
 
 it('suppresses exception text', async () => {
