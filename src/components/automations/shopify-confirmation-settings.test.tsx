@@ -103,15 +103,43 @@ describe('Shopify confirmation in the Logistics Assistant', () => {
     }
   });
 
-  it('links admins to logistics without removing the existing AI agent section', async () => {
+  it('shows assistant cards and the shared assistant selector without inline settings', async () => {
     const { default: AgentsPage } = await import('@/app/(dashboard)/agents/page');
     for (const [role, showLogistics] of [['owner', true], ['admin', true], ['agent', false]] as const) {
       auth.accountRole = role;
       const html = render(<AgentsPage />);
       expect(html).toContain('Assistants');
-      expect(html).toContain('AI Agents');
+      expect(html).toContain('href="/agents/customer-service"');
       expect(html.includes('href="/agents/logistics"')).toBe(showLogistics);
+      expect(html.includes('<option value="logistics"')).toBe(showLogistics);
+      expect(html).toContain('<option value="customer-service"');
+      expect(html).not.toContain('>AI usage<');
     }
+  });
+
+  it('keeps AI usage inside customer service and visible only to workspace administrators', async () => {
+    const { default: CustomerServicePage } = await import('@/app/(dashboard)/agents/customer-service/page');
+    for (const [role, canViewUsage] of [['owner', true], ['admin', true], ['agent', false]] as const) {
+      auth.accountRole = role;
+      const html = render(<CustomerServicePage />);
+      expect(html).toContain('Customer Service Assistant');
+      expect(html).toContain('>Setup<');
+      expect(html.includes('>AI usage<')).toBe(canViewUsage);
+    }
+  });
+
+  it('renders the real preset with fictional data without making a request or offering to send', async () => {
+    const { LogisticsSimulation } = await import('@/components/agents/logistics-simulation');
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const html = render(<LogisticsSimulation />);
+    expect(html).toContain('Producto de ejemplo');
+    expect(html).toContain('Dirección ficticia');
+    expect(html).toContain('CONFIRMAR PEDIDO');
+    expect(html).toContain('Modificar Datos');
+    expect(html).not.toContain('{{');
+    expect(html).not.toContain('<button');
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('covers the same UI strings in en, es, ko, and pt', async () => {

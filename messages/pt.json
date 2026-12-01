@@ -46,6 +46,7 @@
   "Header": {
     "assistants": "Assistentes",
     "logisticsAssistant": "Assistente de logística",
+    "customerServiceAssistant": "Assistente de atendimento ao cliente",
     "dashboard": "Painel",
     "inbox": "Caixa de entrada",
     "notifications": "Notificações",
@@ -2462,6 +2463,18 @@
     "emptyTitle": "Nenhuma notificação ainda",
     "emptyDesc": "Você verá um alerta aqui quando alguém atribuir uma conversa a você.",
     "unread": "Não lidas"
+  },
+  "AssistantHub": {
+    "customerService": "Assistente de atendimento ao cliente",
+    "customerDescription": "Configure a IA que ajuda a responder aos clientes na caixa de entrada.",
+    "playground": "Área de testes",
+    "selectAssistant": "Escolha um assistente",
+    "openPlayground": "Abrir área de testes",
+    "aiUsage": "Uso de IA",
+    "simulation": "Simulação de confirmação de pedido",
+    "simulationNotice": "Prévia com um pedido fictício. Nenhuma mensagem de WhatsApp é enviada e nenhum pedido real é consultado ou alterado.",
+    "sampleImage": "Imagem do produto (não carregada nesta simulação)",
+    "previewReplies": "Botões de resposta da prévia"
   },
   "LogisticsAssistant": {
     "assistants": "Assistentes",

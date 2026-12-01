@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import { Bot, RotateCcw, Send, Loader2, UserCircle2, ArrowRight } from 'lucide-react';
@@ -14,7 +15,7 @@ interface Turn {
   handoff?: boolean;
 }
 
-export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
+export function AiPlayground({ setupHref }: { setupHref: string }) {
   const t = useTranslations('Agents.playground');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
@@ -112,16 +113,9 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
             <p className="mt-1 text-xs">
               {t('emptyDesc')}
             </p>
-            {onGoToSetup && (
-              <Button
-                variant="link"
-                size="sm"
-                onClick={onGoToSetup}
-                className="mt-1 h-auto p-0 text-xs"
-              >
-                {t('goToSetup')} <ArrowRight className="ml-1 h-3 w-3" />
-              </Button>
-            )}
+            <Link href={setupHref} className="mt-1 inline-flex items-center text-xs text-primary underline focus-visible:outline-2 focus-visible:outline-ring">
+              {t('goToSetup')} <ArrowRight className="ml-1 size-3" aria-hidden="true" />
+            </Link>
           </div>
         )}
 

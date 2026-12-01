@@ -46,6 +46,7 @@
   "Header": {
     "assistants": "어시스턴트",
     "logisticsAssistant": "물류 어시스턴트",
+    "customerServiceAssistant": "고객 지원 어시스턴트",
     "dashboard": "대시보드",
     "inbox": "인박스",
     "notifications": "알림",
@@ -2462,6 +2463,18 @@
     "emptyTitle": "아직 알림이 없습니다",
     "emptyDesc": "누군가 대화를 배정하면 여기에 알림이 표시됩니다.",
     "unread": "읽지 않음"
+  },
+  "AssistantHub": {
+    "customerService": "고객 지원 어시스턴트",
+    "customerDescription": "받은 편지함에서 고객 답변을 돕는 AI를 설정하세요.",
+    "playground": "플레이그라운드",
+    "selectAssistant": "어시스턴트 선택",
+    "openPlayground": "플레이그라운드 열기",
+    "aiUsage": "AI 사용량",
+    "simulation": "주문 확인 시뮬레이션",
+    "simulationNotice": "가상 주문 미리보기입니다. WhatsApp 메시지를 보내거나 실제 주문을 조회하거나 변경하지 않습니다.",
+    "sampleImage": "상품 이미지 (시뮬레이션에서는 불러오지 않음)",
+    "previewReplies": "미리보기의 응답 버튼"
   },
   "LogisticsAssistant": {
     "assistants": "어시스턴트",

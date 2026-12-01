@@ -46,6 +46,7 @@
   "Header": {
     "assistants": "Assistants",
     "logisticsAssistant": "Logistics Assistant",
+    "customerServiceAssistant": "Customer Service Assistant",
     "dashboard": "Dashboard",
     "inbox": "Inbox",
     "notifications": "Notifications",
@@ -2462,6 +2463,18 @@
     "emptyTitle": "No notifications yet",
     "emptyDesc": "You'll see an alert here when someone assigns you a conversation.",
     "unread": "Unread"
+  },
+  "AssistantHub": {
+    "customerService": "Customer Service Assistant",
+    "customerDescription": "Configure the AI that helps reply to customers in the inbox.",
+    "playground": "Playground",
+    "selectAssistant": "Choose an assistant",
+    "openPlayground": "Open Playground",
+    "aiUsage": "AI usage",
+    "simulation": "Order confirmation simulation",
+    "simulationNotice": "Preview with a fictional order. No WhatsApp messages are sent and no real orders are accessed or changed.",
+    "sampleImage": "Product image (not loaded in this simulation)",
+    "previewReplies": "Reply buttons in the preview"
   },
   "LogisticsAssistant": {
     "assistants": "Assistants",
