@@ -22,7 +22,6 @@ import { createClient } from "@/lib/supabase/client"
 import { useCan } from "@/hooks/use-can"
 import { useTranslations } from "next-intl"
 import type { Automation } from "@/types"
-import { ShopifyConfirmationSettings } from "@/components/automations/shopify-confirmation-settings"
 import { Button } from "@/components/ui/button"
 import { GatedButton } from "@/components/ui/gated-button"
 import { Switch } from "@/components/ui/switch"
@@ -179,8 +178,6 @@ export default function AutomationsPage() {
           {t("create")}
         </GatedButton>
       </div>
-
-      <ShopifyConfirmationSettings />
 
       {showTemplates && (
         <section>

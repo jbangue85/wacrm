@@ -27,7 +27,7 @@
     "broadcasts": "Disparos",
     "automations": "Automações",
     "flows": "Fluxos",
-    "aiAgents": "Agentes de IA",
+    "aiAgents": "Assistentes",
     "settings": "Configurações",
     "beta": "Beta",
     "unreadConversations": "{count} {count, plural, =1 {conversa não lida} other {conversas não lidas}}",
@@ -44,6 +44,8 @@
     "menuSignOut": "Sair"
   },
   "Header": {
+    "assistants": "Assistentes",
+    "logisticsAssistant": "Assistente de logística",
     "dashboard": "Painel",
     "inbox": "Caixa de entrada",
     "notifications": "Notificações",
@@ -2460,6 +2462,14 @@
     "emptyTitle": "Nenhuma notificação ainda",
     "emptyDesc": "Você verá um alerta aqui quando alguém atribuir uma conversa a você.",
     "unread": "Não lidas"
+  },
+  "LogisticsAssistant": {
+    "assistants": "Assistentes",
+    "title": "Assistente de logística",
+    "description": "Gerencie as confirmações de pedidos da Shopify neste espaço de trabalho.",
+    "general": "Geral",
+    "confirmations": "Confirmações",
+    "openConfirmations": "Abrir confirmações"
   },
   "Agents": {
     "title": "Agentes de IA",

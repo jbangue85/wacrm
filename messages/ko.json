@@ -27,7 +27,7 @@
     "broadcasts": "브로드캐스트",
     "automations": "자동화",
     "flows": "플로우",
-    "aiAgents": "AI 에이전트",
+    "aiAgents": "어시스턴트",
     "settings": "설정",
     "beta": "베타",
     "unreadConversations": "읽지 않은 대화 {count}건",
@@ -44,6 +44,8 @@
     "menuSignOut": "로그아웃"
   },
   "Header": {
+    "assistants": "어시스턴트",
+    "logisticsAssistant": "물류 어시스턴트",
     "dashboard": "대시보드",
     "inbox": "인박스",
     "notifications": "알림",
@@ -2460,6 +2462,14 @@
     "emptyTitle": "아직 알림이 없습니다",
     "emptyDesc": "누군가 대화를 배정하면 여기에 알림이 표시됩니다.",
     "unread": "읽지 않음"
+  },
+  "LogisticsAssistant": {
+    "assistants": "어시스턴트",
+    "title": "물류 어시스턴트",
+    "description": "이 워크스페이스의 Shopify 주문 확인을 관리하세요.",
+    "general": "일반",
+    "confirmations": "주문 확인",
+    "openConfirmations": "주문 확인 열기"
   },
   "Agents": {
     "title": "AI 에이전트",

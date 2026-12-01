@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
 
@@ -97,6 +98,38 @@ const setupLinks: Partial<Record<Reason, { href: string; label: 'shopifySettings
   whatsapp_credentials_invalid: { href: '/settings?tab=whatsapp', label: 'whatsappSettings' },
 };
 
+export function LogisticsOverview({ state, onOpenConfirmations }: {
+  state: State;
+  onOpenConfirmations: () => void;
+}) {
+  const t = useTranslations('LogisticsAssistant');
+  const confirmation = useTranslations('Automations.shopifyConfirmation');
+
+  return (
+    <div className="space-y-4 text-sm">
+      <dl className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1 rounded-lg border border-border p-3">
+          <dt className="font-medium">Shopify</dt>
+          <dd className="break-all text-muted-foreground">{state.shop_domain ?? confirmation('setup_required')}</dd>
+          <dd><Link className="underline" href="/settings?tab=shopify">{confirmation('shopifySettings')}</Link></dd>
+        </div>
+        <div className="space-y-1 rounded-lg border border-border p-3">
+          <dt className="font-medium">WhatsApp</dt>
+          {state.reasons.filter(reason => setupLinks[reason]?.label === 'whatsappSettings').map(reason => (
+            <dd key={reason} className="text-muted-foreground">{confirmation(reason)}</dd>
+          ))}
+          <dd><Link className="underline" href="/settings?tab=whatsapp">{confirmation('whatsappSettings')}</Link></dd>
+        </div>
+      </dl>
+      <div className="space-y-2 rounded-lg border border-border p-3">
+        <h3 className="font-medium">{confirmation('title')} · {confirmation(state.enabled ? 'on' : 'off')}</h3>
+        {state.reasons[0] && <p className="text-muted-foreground">{confirmation(state.reasons[0])}</p>}
+        <Button type="button" size="sm" variant="outline" onClick={onOpenConfirmations}>{t('openConfirmations')}</Button>
+      </div>
+    </div>
+  );
+}
+
 export function ConfirmationPanel({ state, busy, onToggle, onCatalog }: {
   state: State;
   busy: boolean;
@@ -163,6 +196,8 @@ export function ShopifyConfirmationSettings() {
 
 function WorkspaceConfirmation() {
   const t = useTranslations('Automations.shopifyConfirmation');
+  const logistics = useTranslations('LogisticsAssistant');
+  const [tab, setTab] = useState<'general' | 'confirmations'>('general');
   const [result, setResult] = useState<Load | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -213,9 +248,22 @@ function WorkspaceConfirmation() {
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="shopify-confirmation-title" aria-busy={!result || busy}>
       <h2 id="shopify-confirmation-title" className="text-sm font-semibold">{t('title')}</h2>
+      <Tabs value={tab} onValueChange={value => {
+        if (value === 'general' || value === 'confirmations') setTab(value);
+      }}>
+        <TabsList aria-label={logistics('title')}>
+          <TabsTrigger value="general">{logistics('general')}</TabsTrigger>
+          <TabsTrigger value="confirmations">{logistics('confirmations')}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="general" className="mt-3">
+          {state && <LogisticsOverview state={state} onOpenConfirmations={() => setTab('confirmations')} />}
+        </TabsContent>
+        <TabsContent value="confirmations" className="mt-3">
+          {state && <ConfirmationPanel key={state.shop_domain} state={state} busy={busy} onToggle={toggle}
+            onCatalog={clientId => { if (state.shop_domain) void save({ kind: 'catalog', shop: state.shop_domain, clientId }); }} />}
+        </TabsContent>
+      </Tabs>
       {!result && <p role="status" className="text-sm text-muted-foreground">{t('loading')}</p>}
-      {state && <ConfirmationPanel key={state.shop_domain} state={state} busy={busy} onToggle={toggle}
-        onCatalog={clientId => { if (state.shop_domain) void save({ kind: 'catalog', shop: state.shop_domain, clientId }); }} />}
       {busy && <p role="status" className="text-sm text-muted-foreground">{t('checking')}</p>}
       {loadNotice && <Alert variant="destructive"><AlertDescription>{t(loadNotice)}</AlertDescription></Alert>}
       {notice && notice !== loadNotice && (notice === 'saved' || notice === 'catalogSaved'

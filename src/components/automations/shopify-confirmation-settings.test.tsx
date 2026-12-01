@@ -29,7 +29,29 @@ function render(node: ReactNode) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('Shopify confirmation in Automations', () => {
+describe('Shopify confirmation in the Logistics Assistant', () => {
+  it('offers only General and Confirmations and starts with a read-only overview', async () => {
+    const { ShopifyConfirmationSettings } = await import('./shopify-confirmation-settings');
+    auth.accountRole = 'admin';
+    const html = render(<ShopifyConfirmationSettings />);
+    expect(html).toContain('>General<');
+    expect(html).toContain('>Confirmations<');
+    expect(html).not.toContain('>Tracking<');
+    expect(html).not.toContain('>Exceptions<');
+    expect(html).not.toContain('role="switch"');
+  });
+
+  it('shows the saved switch state and the next setup step on General', async () => {
+    const { LogisticsOverview } = await import('./shopify-confirmation-settings');
+    const html = render(<LogisticsOverview state={{ ...initial, ready: false, reasons: ['catalog_binding_required'] }}
+      onOpenConfirmations={vi.fn()} />);
+    expect(html).toContain(shop);
+    expect(html).toContain('Off');
+    expect(html).toContain('Authorize the Shopify catalog');
+    expect(html).toContain('/settings?tab=shopify');
+    expect(html).toContain('/settings?tab=whatsapp');
+    expect(html).not.toContain('role="switch"');
+  });
   it.each(['owner', 'admin', 'agent', 'viewer'])('shows settings only for workspace administrators (%s)', async (role) => {
     const { ShopifyConfirmationSettings } = await import('./shopify-confirmation-settings');
     auth.accountRole = role;
@@ -81,10 +103,26 @@ describe('Shopify confirmation in Automations', () => {
     }
   });
 
+  it('links admins to logistics without removing the existing AI agent section', async () => {
+    const { default: AgentsPage } = await import('@/app/(dashboard)/agents/page');
+    for (const [role, showLogistics] of [['owner', true], ['admin', true], ['agent', false]] as const) {
+      auth.accountRole = role;
+      const html = render(<AgentsPage />);
+      expect(html).toContain('Assistants');
+      expect(html).toContain('AI Agents');
+      expect(html.includes('href="/agents/logistics"')).toBe(showLogistics);
+    }
+  });
+
   it('covers the same UI strings in en, es, ko, and pt', async () => {
     await import('./shopify-confirmation-settings');
     const en = Object.keys(messages.Automations.shopifyConfirmation).sort();
-    for (const locale of [es, ko, pt]) expect(Object.keys(locale.Automations.shopifyConfirmation).sort()).toEqual(en);
+    for (const locale of [es, ko, pt]) {
+      expect(Object.keys(locale.Automations.shopifyConfirmation).sort()).toEqual(en);
+      expect(Object.keys(locale.LogisticsAssistant).sort()).toEqual(Object.keys(messages.LogisticsAssistant).sort());
+      expect(locale.Sidebar.aiAgents).toBe(locale.LogisticsAssistant.assistants);
+      expect(locale.Header.logisticsAssistant).toBe(locale.LogisticsAssistant.title);
+    }
   });
 });
 

@@ -27,7 +27,7 @@
     "broadcasts": "Broadcasts",
     "automations": "Automations",
     "flows": "Flows",
-    "aiAgents": "AI Agents",
+    "aiAgents": "Assistants",
     "settings": "Settings",
     "beta": "Beta",
     "unreadConversations": "{count} unread {count, plural, =1 {conversation} other {conversations}}",
@@ -44,6 +44,8 @@
     "menuSignOut": "Sign out"
   },
   "Header": {
+    "assistants": "Assistants",
+    "logisticsAssistant": "Logistics Assistant",
     "dashboard": "Dashboard",
     "inbox": "Inbox",
     "notifications": "Notifications",
@@ -2460,6 +2462,14 @@
     "emptyTitle": "No notifications yet",
     "emptyDesc": "You'll see an alert here when someone assigns you a conversation.",
     "unread": "Unread"
+  },
+  "LogisticsAssistant": {
+    "assistants": "Assistants",
+    "title": "Logistics Assistant",
+    "description": "Manage Shopify order confirmations for this workspace.",
+    "general": "General",
+    "confirmations": "Confirmations",
+    "openConfirmations": "Open confirmations"
   },
   "Agents": {
     "title": "AI Agents",
