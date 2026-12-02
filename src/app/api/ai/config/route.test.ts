@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   stored: null as Record<string, unknown> | null,
   validateCalls: [] as { provider: string; apiKey: string; baseUrl: string | null }[],
+  embedCalls: [] as string[],
   updates: [] as Record<string, unknown>[],
   inserts: [] as Record<string, unknown>[],
 }))
@@ -62,7 +63,10 @@ vi.mock('@/lib/ai/validate', () => ({
 }))
 
 vi.mock('@/lib/ai/embeddings', () => ({
-  embedTexts: async () => [],
+  embedTexts: async (key: string) => {
+    h.embedCalls.push(key)
+    return []
+  },
 }))
 
 import { POST } from './route'
@@ -80,6 +84,7 @@ function post(body: Record<string, unknown>) {
 beforeEach(() => {
   __resetRateLimitForTests()
   h.validateCalls = []
+  h.embedCalls = []
   h.updates = []
   h.inserts = []
   h.stored = {
@@ -218,6 +223,31 @@ describe('POST /api/ai/config scoped writes', () => {
     expect(h.updates).toHaveLength(1)
     expect(Object.keys(h.updates[0])).toEqual(['system_prompt'])
     expect(h.validateCalls).toHaveLength(0)
+  })
+
+  it('never touches credentials when a behaviour-only save submits a key', async () => {
+    h.stored = { id: 'cfg-1', provider: 'openai', model: 'gpt-4o', base_url: null, api_key: 'enc-key', ...storedBehaviour }
+    const res = await post({
+      fields: BEHAVIOUR_FIELDS,
+      provider: 'openai',
+      model: 'gpt-4o',
+      system_prompt: 'Be brief',
+      is_active: true,
+      auto_reply_enabled: false,
+      auto_reply_max_per_conversation: 3,
+      handoff_agent_id: null,
+      // Injected out-of-scope replacements: neither may be selected,
+      // probed against the provider, or encrypted into the stored row.
+      api_key: 'sk-injected',
+      embeddings_api_key: 'sk-embed-injected',
+    })
+    expect(res.status).toBe(200)
+    expect(h.validateCalls).toHaveLength(0)
+    expect(h.embedCalls).toHaveLength(0)
+    expect(h.updates).toHaveLength(1)
+    expect(h.updates[0]).not.toHaveProperty('api_key')
+    expect(h.updates[0]).not.toHaveProperty('embeddings_api_key')
+    expect(Object.keys(h.updates[0]).sort()).toEqual([...BEHAVIOUR_FIELDS].sort())
   })
 
   it('rejects a scope naming a column that does not exist', async () => {

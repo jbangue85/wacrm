@@ -164,13 +164,17 @@ export async function POST(request: Request) {
       handoffAgentId = rawHandoff
     }
 
-    const rawKey = typeof body.api_key === 'string' ? body.api_key.trim() : ''
+    // The write scope is applied before a submitted replacement key is
+    // selected, so an out-of-scope key is never probed against the provider,
+    // encrypted, or written. Omitted scope = legacy behaviour, unchanged.
+    const rawKey =
+      owns('api_key') && typeof body.api_key === 'string' ? body.api_key.trim() : ''
 
     // Embeddings key (optional, for semantic KB search): a non-empty
     // string sets/replaces it; an explicit null clears it; absent leaves
     // it unchanged. The form only sends it when the admin edits it.
     const rawEmbeddingsKey =
-      typeof body.embeddings_api_key === 'string'
+      owns('embeddings_api_key') && typeof body.embeddings_api_key === 'string'
         ? body.embeddings_api_key.trim()
         : ''
     const clearEmbeddingsKey = body.embeddings_api_key === null
