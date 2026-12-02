@@ -57,6 +57,30 @@ describe('verifyConfirmationTemplateApproval', () => {
     expect(unrelatedSignal?.aborted).toBe(true)
   })
 
+  it.each(['prefixed', 'legacy'] as const)('rejects a paused saved %s ID despite lookup failure for the other name', async saved => {
+    const paused = { ...approved, name: saved === 'legacy' ? 'confirmacion_con_imagen_v2' : approved.name, status: 'PAUSED' }
+    request.mockImplementation(async input => new URL(String(input)).searchParams.get('name') === paused.name
+      ? Response.json({ data: [paused] }) : new Response(null, { status: 503 }))
+    expect(await verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: paused.id })).toEqual(notApproved)
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  })
+
+  it('does not wait on a stalled unrelated lookup after identifying a paused saved ID', async () => {
+    reply({ data: [{ ...approved, status: 'PAUSED' }] })
+    let unrelatedSignal: AbortSignal | null | undefined
+    request.mockImplementationOnce((_input, init) => {
+      unrelatedSignal = init?.signal
+      return new Promise((_resolve, reject) => unrelatedSignal?.addEventListener('abort', () => reject(unrelatedSignal?.reason)))
+    })
+    const result = await Promise.race([
+      verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: approved.id }),
+      new Promise(resolve => setTimeout(() => resolve('slow'), 100)),
+    ])
+    expect(result).toEqual(notApproved)
+    expect(unrelatedSignal?.aborted).toBe(true)
+  })
+
   it('rejects an unrelated ID even when the other lookup is incomplete', async () => {
     reply({ data: [], paging: { next: 'https://example.invalid' } })
     reply({ data: [{ ...approved, name: 'confirmacion_con_imagen_v2', id: '9999' }] })

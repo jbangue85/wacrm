@@ -124,14 +124,9 @@ export async function verifyConfirmationTemplateApproval({ wabaId, accessToken, 
           candidate = { id, status, category, components }
         }
       }
-      if (!candidate) {
-        return expectedTemplateId !== undefined && !seenIds.has(expectedTemplateId) ? 'absent' : notApproved()
-      }
+      if (!candidate || (expectedTemplateId !== undefined && candidate.id !== expectedTemplateId)) return 'absent'
       if (typeof candidate.status !== 'string' || typeof candidate.category !== 'string' ||
           !Array.isArray(candidate.components)) return unavailable()
-      if (expectedTemplateId !== undefined && candidate.id !== expectedTemplateId) {
-        return expectedTemplateId !== undefined && !seenIds.has(expectedTemplateId) ? 'absent' : notApproved()
-      }
       if (candidate.status !== 'APPROVED' || candidate.category !== definition.category ||
           !matchesComponents(candidate.components)) return notApproved()
       return { approved: true, templateId: candidate.id, templateName: name }
@@ -150,7 +145,8 @@ export async function verifyConfirmationTemplateApproval({ wabaId, accessToken, 
     const results: (ConfirmationTemplateApproval | 'absent')[] = []
     for (const name of [definition.name, 'confirmacion_con_imagen_v2']) {
       void lookup(name).then(result => {
-        if (result !== 'absent' && result.approved) {
+        // Only a complete lookup of the saved ID can decide, including a definitive rejection.
+        if (result !== 'absent' && (result.approved || result.reason === 'not_approved')) {
           controller.abort()
           resolve(result)
         } else {
