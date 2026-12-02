@@ -7,7 +7,7 @@ export default async function LogisticsAssistantPage() {
   const t = await getTranslations('LogisticsAssistant');
 
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="min-w-0 space-y-4">
       <Link href="/agents" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <ArrowLeft className="size-4" aria-hidden="true" />
         {t('assistants')}

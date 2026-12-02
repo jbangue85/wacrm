@@ -107,13 +107,20 @@ export function LogisticsOverview({ state, onOpenConfirmations }: {
 
   return (
     <div className="space-y-4 text-sm">
-      <dl className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1 rounded-lg border border-border p-3">
+      <section className="flex flex-col items-start gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-base font-semibold">{confirmation('title')} · {confirmation(state.enabled ? 'on' : 'off')}</h2>
+          {state.reasons[0] && <p className="text-muted-foreground">{confirmation(state.reasons[0])}</p>}
+        </div>
+        <Button type="button" variant="outline" className="min-h-11 w-full whitespace-normal sm:w-auto" onClick={onOpenConfirmations}>{t('openConfirmations')}</Button>
+      </section>
+      <dl className="grid gap-4 sm:grid-cols-2">
+        <div className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-4 sm:p-6">
           <dt className="font-medium">Shopify</dt>
           <dd className="break-all text-muted-foreground">{state.shop_domain ?? confirmation('setup_required')}</dd>
           <dd><Link className="underline" href="/settings?tab=shopify">{confirmation('shopifySettings')}</Link></dd>
         </div>
-        <div className="space-y-1 rounded-lg border border-border p-3">
+        <div className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-4 sm:p-6">
           <dt className="font-medium">WhatsApp</dt>
           {state.reasons.filter(reason => setupLinks[reason]?.label === 'whatsappSettings').map(reason => (
             <dd key={reason} className="text-muted-foreground">{confirmation(reason)}</dd>
@@ -121,11 +128,7 @@ export function LogisticsOverview({ state, onOpenConfirmations }: {
           <dd><Link className="underline" href="/settings?tab=whatsapp">{confirmation('whatsappSettings')}</Link></dd>
         </div>
       </dl>
-      <div className="space-y-2 rounded-lg border border-border p-3">
-        <h3 className="font-medium">{confirmation('title')} · {confirmation(state.enabled ? 'on' : 'off')}</h3>
-        {state.reasons[0] && <p className="text-muted-foreground">{confirmation(state.reasons[0])}</p>}
-        <Button type="button" size="sm" variant="outline" onClick={onOpenConfirmations}>{t('openConfirmations')}</Button>
-      </div>
+
     </div>
   );
 }
@@ -149,36 +152,56 @@ export function ConfirmationPanel({ state, busy, onToggle, onCatalog }: {
   }
 
   return (
-    <div className="space-y-3 text-sm">
-      {state.shop_domain && <p className="break-all text-muted-foreground">{state.shop_domain}</p>}
-      <div className="flex items-center gap-3">
-        <Switch checked={state.enabled} onCheckedChange={onToggle} aria-label={t('switchLabel')}
-          disabled={busy || !state.shop_domain || (!state.enabled && !state.ready)} />
-        <span>{t(state.enabled ? 'on' : 'off')}</span>
-      </div>
-      <p className="text-muted-foreground">{t('deliveryUnverified')}</p>
-      <p className="text-muted-foreground">{t('dispatchWarning')}</p>
-      <p className="text-muted-foreground">{t(state.ready ? 'localReady' : 'localNotReady')}</p>
-      {state.reasons.length > 0 && (
-        <ul className="list-disc space-y-1 pl-5">
-          {state.reasons.map(reason => {
-            const link = setupLinks[reason];
-            return <li key={reason}>{t(reason)}{link && <> <Link className="underline" href={link.href}>{t(link.label)}</Link></>}</li>;
-          })}
-        </ul>
-      )}
-      {showCatalog && (
-        <form onSubmit={authorize} className="space-y-2 rounded-lg border border-border p-3">
-          <Label htmlFor="shopify-confirmation-client-id">{t('clientId')}</Label>
-          <Input id="shopify-confirmation-client-id" ref={clientId} required minLength={16} maxLength={128}
-            disabled={busy} autoCapitalize="none" autoComplete="off" spellCheck={false} aria-describedby="shopify-catalog-hint" />
-          <p id="shopify-catalog-hint" className="text-muted-foreground">{t('catalogHint')}</p>
-          <Button type="submit" size="sm" disabled={busy}>{t('authorizeCatalog')}</Button>
-        </form>
-      )}
-      <p className="text-muted-foreground">
-        {t('templateHint')} <Link className="underline" href="/settings?tab=templates">{t('templateSettings')}</Link>
-      </p>
+    <div className="grid gap-4 text-sm lg:grid-cols-2">
+      <section aria-labelledby="confirmation-template-heading" className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
+        <h2 id="confirmation-template-heading" className="text-base font-semibold">{t('templateHeading')}</h2>
+        <p className="text-muted-foreground">{t('templateHint')}</p>
+        <Link className="inline-flex min-h-11 items-center underline" href="/settings?tab=templates">{t('templateSettings')}</Link>
+      </section>
+      <section aria-labelledby="confirmation-catalog-heading" className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
+        <h2 id="confirmation-catalog-heading" className="text-base font-semibold">{t('catalogHeading')}</h2>
+        {state.shop_domain && <p className="break-all text-muted-foreground">{state.shop_domain}</p>}
+        {!showCatalog && (
+          !state.shop_domain || state.reasons.includes('setup_required') || state.reasons.includes('app_secret_required') ? (
+            <div className="space-y-2">
+              <p className="text-muted-foreground">{t('catalogSetup')}</p>
+              <Link className="inline-flex min-h-11 items-center underline" href="/settings?tab=shopify">{t('shopifySettings')}</Link>
+            </div>
+          ) : <p className="text-muted-foreground">{t('catalogReady')}</p>
+        )}
+        {showCatalog && (
+          <form onSubmit={authorize} className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="shopify-confirmation-client-id">{t('clientId')}</Label>
+              <Input id="shopify-confirmation-client-id" className="h-11" ref={clientId} required minLength={16} maxLength={128}
+                disabled={busy} autoCapitalize="none" autoComplete="off" spellCheck={false} aria-describedby="shopify-catalog-hint" />
+              <p id="shopify-catalog-hint" className="text-muted-foreground">{t('catalogHint')}</p>
+            </div>
+            <Button type="submit" className="min-h-11 w-full whitespace-normal sm:w-auto" disabled={busy}>{t('authorizeCatalog')}</Button>
+          </form>
+        )}
+      </section>
+      <section aria-labelledby="confirmation-activation-heading" className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6 lg:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="confirmation-activation-heading" className="text-base font-semibold">{t('activationHeading')}</h2>
+          <div className="flex min-h-11 items-center gap-3">
+            <Switch checked={state.enabled} onCheckedChange={onToggle} aria-label={t('switchLabel')}
+              disabled={busy || !state.shop_domain || (!state.enabled && !state.ready)} />
+            <span>{t(state.enabled ? 'on' : 'off')}</span>
+          </div>
+        </div>
+        <p className="text-muted-foreground">{t('deliveryUnverified')}</p>
+        <p className="text-muted-foreground">{t('dispatchWarning')}</p>
+        <p className="font-medium">{t(state.ready ? 'localReady' : 'localNotReady')}</p>
+        {state.reasons.length > 0 && (
+          <ul className="list-disc space-y-1 pl-5">
+            {state.reasons.map(reason => {
+              const link = setupLinks[reason];
+              return <li key={reason}>{t(reason)}{link && <> <Link className="underline" href={link.href}>{t(link.label)}</Link></>}</li>;
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
@@ -246,19 +269,18 @@ function WorkspaceConfirmation() {
   }
 
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="shopify-confirmation-title" aria-busy={!result || busy}>
-      <h2 id="shopify-confirmation-title" className="text-sm font-semibold">{t('title')}</h2>
+    <section className="min-w-0 space-y-4" aria-label={t('title')} aria-busy={!result || busy}>
       <Tabs value={tab} onValueChange={value => {
         if (value === 'general' || value === 'confirmations') setTab(value);
       }}>
-        <TabsList aria-label={logistics('title')}>
-          <TabsTrigger value="general">{logistics('general')}</TabsTrigger>
-          <TabsTrigger value="confirmations">{logistics('confirmations')}</TabsTrigger>
+        <TabsList aria-label={logistics('title')} className="grid w-full grid-cols-2 group-data-horizontal/tabs:h-auto sm:w-fit">
+          <TabsTrigger value="general" className="min-h-10 whitespace-normal">{logistics('general')}</TabsTrigger>
+          <TabsTrigger value="confirmations" className="min-h-10 whitespace-normal">{logistics('confirmations')}</TabsTrigger>
         </TabsList>
-        <TabsContent value="general" className="mt-3">
+        <TabsContent value="general" className="mt-4">
           {state && <LogisticsOverview state={state} onOpenConfirmations={() => setTab('confirmations')} />}
         </TabsContent>
-        <TabsContent value="confirmations" className="mt-3">
+        <TabsContent value="confirmations" className="mt-4">
           {state && <ConfirmationPanel key={state.shop_domain} state={state} busy={busy} onToggle={toggle}
             onCatalog={clientId => { if (state.shop_domain) void save({ kind: 'catalog', shop: state.shop_domain, clientId }); }} />}
         </TabsContent>

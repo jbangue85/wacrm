@@ -1112,6 +1112,11 @@
   },
   "Automations": {
     "shopifyConfirmation": {
+      "templateHeading": "Plantilla de WhatsApp",
+      "catalogHeading": "Catálogo de Shopify",
+      "activationHeading": "Activación",
+      "catalogReady": "El acceso al catálogo está autorizado.",
+      "catalogSetup": "Conecta Shopify para configurar el acceso al catálogo.",
       "title": "Confirmación de pedidos de Shopify",
       "loading": "Cargando la configuración de confirmación…",
       "checking": "Comprobando y guardando la configuración…",

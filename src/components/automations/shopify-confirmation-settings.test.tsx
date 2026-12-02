@@ -50,6 +50,7 @@ describe('Shopify confirmation in the Logistics Assistant', () => {
     expect(html).toContain('Authorize the Shopify catalog');
     expect(html).toContain('/settings?tab=shopify');
     expect(html).toContain('/settings?tab=whatsapp');
+    expect(html.indexOf('>Shopify order confirmation · Off<')).toBeLessThan(html.indexOf('>Shopify<'));
     expect(html).not.toContain('role="switch"');
   });
   it.each(['owner', 'admin', 'agent', 'viewer'])('shows settings only for workspace administrators (%s)', async (role) => {
@@ -64,6 +65,7 @@ describe('Shopify confirmation in the Logistics Assistant', () => {
     const html = render(<ConfirmationPanel state={initial} busy={false} onToggle={vi.fn()} onCatalog={vi.fn()} />);
     expect(html).toContain('aria-checked="false"');
     expect(html).toContain('Delivery not verified');
+    expect(html).toContain('Catalog access is authorized.');
     expect(html).toContain('Leave this off until dispatch and test-mode prerequisites have been verified.');
     expect(html).toContain('/settings?tab=templates');
     expect(html).toContain('confirmacion_con_imagen_v2');
@@ -72,6 +74,16 @@ describe('Shopify confirmation in the Logistics Assistant', () => {
     expect(confirm).toContain('new cash-on-delivery orders');
     expect(confirm).toContain('Existing orders will not be processed.');
     expect(confirm).toContain('The CRM checks approval with Meta before activation.');
+  });
+
+  it('groups the template, catalog and activation into distinct sections in reading order', async () => {
+    const { ConfirmationPanel } = await import('./shopify-confirmation-settings');
+    const html = render(<ConfirmationPanel state={{ ...initial, ready: false, reasons: ['catalog_binding_required'] }}
+      busy={false} onToggle={vi.fn()} onCatalog={vi.fn()} />);
+    const sections = [...html.matchAll(/<section[^>]*aria-labelledby="([^"]+)"/g)].map(match => match[1]);
+    expect(sections).toEqual(['confirmation-template-heading', 'confirmation-catalog-heading', 'confirmation-activation-heading']);
+    expect(html.indexOf('/settings?tab=templates')).toBeLessThan(html.indexOf('Shopify app client ID'));
+    expect(html.indexOf('Shopify app client ID')).toBeLessThan(html.indexOf('role="switch"'));
   });
 
   it('leaves disable available with broken prerequisites, and shows Shopify catalog setup without a secret input', async () => {
@@ -98,6 +110,7 @@ describe('Shopify confirmation in the Logistics Assistant', () => {
     ]) {
       const html = render(<ConfirmationPanel state={state} busy={false} onToggle={vi.fn()} onCatalog={vi.fn()} />);
       expect(html).toContain('/settings?tab=shopify');
+      expect(html).toContain('Connect Shopify to set up catalog access.');
       expect(html).not.toContain('Authorize catalog');
       expect(html.match(/<[^>]+role="switch"[^>]*>/)?.[0]).toContain(' aria-disabled="true"');
     }

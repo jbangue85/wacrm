@@ -1112,6 +1112,11 @@
   },
   "Automations": {
     "shopifyConfirmation": {
+      "templateHeading": "WhatsApp 템플릿",
+      "catalogHeading": "Shopify 카탈로그",
+      "activationHeading": "활성화",
+      "catalogReady": "카탈로그 접근이 승인되었습니다.",
+      "catalogSetup": "카탈로그 접근을 설정하려면 Shopify를 연결하세요.",
       "title": "Shopify 주문 확인",
       "loading": "주문 확인 설정을 불러오는 중…",
       "checking": "설정을 확인하고 저장하는 중…",

@@ -1112,6 +1112,11 @@
   },
   "Automations": {
     "shopifyConfirmation": {
+      "templateHeading": "WhatsApp template",
+      "catalogHeading": "Shopify catalog",
+      "activationHeading": "Activation",
+      "catalogReady": "Catalog access is authorized.",
+      "catalogSetup": "Connect Shopify to set up catalog access.",
       "title": "Shopify order confirmation",
       "loading": "Loading confirmation settings…",
       "checking": "Checking and saving settings…",
