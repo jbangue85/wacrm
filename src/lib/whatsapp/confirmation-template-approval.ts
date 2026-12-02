@@ -86,7 +86,9 @@ export async function verifyConfirmationTemplateApproval({ wabaId, accessToken, 
   if (!isMetaId(wabaId) || !/^[\x21-\x7e]+$/.test(accessToken) ||
       (expectedTemplateId !== undefined && !isMetaId(expectedTemplateId))) return unavailable()
 
-  const signal = AbortSignal.timeout(10_000)
+  const timeout = AbortSignal.timeout(10_000)
+  const controller = new AbortController()
+  const signal = expectedTemplateId === undefined ? timeout : AbortSignal.any([timeout, controller.signal])
 
   async function lookup(name: string): Promise<ConfirmationTemplateApproval | 'absent'> {
     try {
@@ -139,8 +141,26 @@ export async function verifyConfirmationTemplateApproval({ wabaId, accessToken, 
     }
   }
 
-  const prefixed = await lookup(definition.name)
-  if (prefixed !== 'absent') return prefixed
-  const legacy = await lookup('confirmacion_con_imagen_v2')
-  return legacy === 'absent' ? notApproved() : legacy
+  if (expectedTemplateId === undefined) {
+    const result = await lookup(definition.name)
+    return result === 'absent' ? notApproved() : result
+  }
+
+  return new Promise(resolve => {
+    const results: (ConfirmationTemplateApproval | 'absent')[] = []
+    for (const name of [definition.name, 'confirmacion_con_imagen_v2']) {
+      void lookup(name).then(result => {
+        if (result !== 'absent' && result.approved) {
+          controller.abort()
+          resolve(result)
+        } else {
+          results.push(result)
+          if (results.length === 2) {
+            resolve(results.some(value => value !== 'absent' && !value.approved && value.reason === 'unavailable')
+              ? unavailable() : notApproved())
+          }
+        }
+      })
+    }
+  })
 }

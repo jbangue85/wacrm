@@ -72,7 +72,7 @@ function database({ pages = [[candidate]], shopRow = shop, configRow = config, r
   return { db: { rpc, from } as unknown as ReturnType<typeof supabaseAdmin>, rpc, from }
 }
 
-function providers({ url = image, fallbackUrl = image.replace('variant', 'product'), mime = 'image/jpeg', meta = approved, metaResponse = Response.json({ data: [meta] }) } = {}) {
+function providers({ url = image, fallbackUrl = image.replace('variant', 'product'), mime = 'image/jpeg', meta = approved, metaResponse = Response.json({ data: [meta] }), legacyResponse = Response.json({ data: [] }) } = {}) {
   fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'mock-catalog-token', scope: 'read_orders,read_products' }))
     .mockResolvedValueOnce(Response.json({ data: { nodes: [
       { id: product_id, featuredMedia: { __typename: 'MediaImage', image: { url: fallbackUrl } } },
@@ -80,6 +80,7 @@ function providers({ url = image, fallbackUrl = image.replace('variant', 'produc
     ] } }))
     .mockResolvedValueOnce(new Response(null, { headers: { 'Content-Type': mime, 'Content-Length': '10000' } }))
     .mockResolvedValueOnce(metaResponse)
+    .mockResolvedValueOnce(legacyResponse)
 }
 
 beforeEach(() => {
@@ -187,6 +188,7 @@ it('reports unavailable catalog and Meta verification separately from ordinary s
       { id: product_id }, { id: variant_id, product: { id: product_id }, image: { url: image } },
     ] } })).mockResolvedValueOnce(new Response(null, { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '100' } }))
     .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(Response.json({ data: [] }))
   expect(await dispatchInitialConfirmations(second.db)).toEqual({ ...stats, skipped: 1, preflightUnavailable: 1 })
   expect(first.rpc).toHaveBeenCalledTimes(1)
   expect(second.rpc).toHaveBeenCalledTimes(1)
@@ -201,7 +203,7 @@ it('renders the exact variant image and signed values, rechecks Meta, authorizes
   expect(events).toEqual([
     'shopify_list_initial_confirmation', 'shopify_cod_installations', 'whatsapp_config',
     'POST /admin/oauth/access_token', 'POST /admin/api/2026-01/graphql.json',
-    'HEAD /s/files/1/02/03/products/variant.jpg', 'GET /v21.0/123/message_templates',
+    'HEAD /s/files/1/02/03/products/variant.jpg', 'GET /v21.0/123/message_templates', 'GET /v21.0/123/message_templates',
     'shopify_authorize_initial_confirmation', 'POST /v21.0/456/messages', 'shopify_finish_initial_confirmation',
   ])
   expect(String(fetchMock.mock.calls[0][0])).toBe(`https://${shop_domain}/admin/oauth/access_token`)
@@ -209,7 +211,7 @@ it('renders the exact variant image and signed values, rechecks Meta, authorizes
   expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body)).variables.ids).toEqual([product_id, variant_id])
   expect(fetchMock.mock.calls[2][0]).toBe(image)
   expect(fetchMock.mock.calls[3][1]?.headers).toEqual({ Authorization: `Bearer ${token}` })
-  const [target, init] = fetchMock.mock.calls[4]
+  const [target, init] = fetchMock.mock.calls[5]
   expect(target).toBe(messages)
   expect(init).toMatchObject({ method: 'POST', redirect: 'error', cache: 'no-store', signal: expect.any(AbortSignal),
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } })
@@ -225,11 +227,11 @@ it('renders the exact variant image and signed values, rechecks Meta, authorizes
     { ...key, p_attempt_id: attempt, p_status: 'accepted', p_provider_message_id: 'wamid.fake' })
 })
 
-it('sends the verified legacy name only for the same saved ID, after a different prefixed ID', async () => {
+it('sends the verified legacy name only for the same saved ID when the prefixed lookup is unavailable', async () => {
   const { db, rpc } = database()
-  providers({ meta: { ...approved, id: '987' } })
-  fetchMock.mockResolvedValueOnce(Response.json({ data: [{ ...approved, name: 'confirmacion_con_imagen_v2' }] }))
-    .mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid.legacy' }] }))
+  providers({ metaResponse: new Response(null, { status: 503 }),
+    legacyResponse: Response.json({ data: [{ ...approved, name: 'confirmacion_con_imagen_v2' }] }) })
+  fetchMock.mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid.legacy' }] }))
   expect(await dispatchInitialConfirmations(db)).toEqual({ ...stats, accepted: 1 })
   expect(new URL(String(fetchMock.mock.calls[4][0])).searchParams.get('name')).toBe('confirmacion_con_imagen_v2')
   expect(JSON.parse(String(fetchMock.mock.calls[5][1]?.body)).template.name).toBe('confirmacion_con_imagen_v2')
@@ -241,19 +243,19 @@ it.each([
   ['unavailable', new Response(null, { status: 503 })],
   ['malformed', Response.json({ data: [{ ...approved, id: null }] })],
   ['paused', Response.json({ data: [{ ...approved, status: 'PAUSED' }] })],
-])('does not authorize, send, or look up legacy when prefixed lookup is %s', async (_label, response) => {
+])('does not authorize or send when legacy is absent and the prefixed lookup is %s', async (_label, response) => {
   const { db, rpc } = database()
   providers({ metaResponse: response })
   expect(await dispatchInitialConfirmations(db)).toMatchObject({ skipped: 1, accepted: 0 })
   expect(rpc).toHaveBeenCalledTimes(1)
-  expect(fetchMock).toHaveBeenCalledTimes(4)
+  expect(fetchMock).toHaveBeenCalledTimes(5)
   expect(fetchMock.mock.calls.filter(([url]) => url === messages)).toHaveLength(0)
 })
 
 it('does not authorize or send when neither name has the saved ID', async () => {
   const { db, rpc } = database()
-  providers({ meta: { ...approved, id: '987' } })
-  fetchMock.mockResolvedValueOnce(Response.json({ data: [{ ...approved, id: '654', name: 'confirmacion_con_imagen_v2' }] }))
+  providers({ meta: { ...approved, id: '987' },
+    legacyResponse: Response.json({ data: [{ ...approved, id: '654', name: 'confirmacion_con_imagen_v2' }] }) })
   expect(await dispatchInitialConfirmations(db)).toEqual({ ...stats, skipped: 1 })
   expect(rpc).toHaveBeenCalledTimes(1)
   expect(fetchMock.mock.calls.filter(([url]) => url === messages)).toHaveLength(0)
@@ -282,7 +284,7 @@ it.each([
 it.each([
   [{ url: image.replace('.jpg', '.webp') }, 2], [{ mime: 'image/gif' }, 3],
   [{ url: 'https://elsewhere.example.test/private.jpg', fallbackUrl: 'https://elsewhere.example.test/product.jpg' }, 2],
-  [{ meta: { ...approved, status: 'PAUSED' } }, 4],
+  [{ meta: { ...approved, status: 'PAUSED' } }, 5],
 ] as const)('skips unsuitable images or templates %j before authorization', async (provider, calls) => {
   const { db, rpc } = database()
   providers(provider)
@@ -309,7 +311,7 @@ it.each([null, undefined, 'malformed', { data: attempt, error: 'private DB error
   providers()
   expect(await dispatchInitialConfirmations(db)).toEqual({ ...stats, ...(data === null ? { skipped: 1 } : { authorizationUnknown: 1 }) })
   expect(rpc).toHaveBeenCalledTimes(2)
-  expect(fetchMock).toHaveBeenCalledTimes(4)
+  expect(fetchMock).toHaveBeenCalledTimes(5)
 })
 
 it('does not send if a positive authorization result arrives after its deadline', async () => {
@@ -320,13 +322,13 @@ it('does not send if a positive authorization result arrives after its deadline'
   providers()
   expect(await dispatchInitialConfirmations(db)).toEqual({ ...stats, authorizationUnknown: 1 })
   expect(rpc).toHaveBeenCalledTimes(2)
-  expect(fetchMock).toHaveBeenCalledTimes(4)
+  expect(fetchMock).toHaveBeenCalledTimes(5)
 })
 
 it('still finalizes unknown when the single POST times out', async () => {
   const deadline = new AbortController()
   const timeout = AbortSignal.timeout.bind(AbortSignal)
-  vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 5_000 && fetchMock.mock.calls.length === 4 ? deadline.signal : timeout(ms))
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 5_000 && fetchMock.mock.calls.length === 5 ? deadline.signal : timeout(ms))
   const { db, rpc } = database()
   providers()
   fetchMock.mockImplementationOnce(() => {
@@ -336,7 +338,7 @@ it('still finalizes unknown when the single POST times out', async () => {
   expect(await dispatchInitialConfirmations(db)).toEqual({ ...stats, unknown: 1 })
   expect(rpc).toHaveBeenNthCalledWith(3, 'shopify_finish_initial_confirmation',
     { ...key, p_attempt_id: attempt, p_status: 'unknown', p_provider_message_id: null })
-  expect(fetchMock).toHaveBeenCalledTimes(5)
+  expect(fetchMock).toHaveBeenCalledTimes(6)
 })
 
 it('rejects unrenderable signed body values before network preflight', async () => {

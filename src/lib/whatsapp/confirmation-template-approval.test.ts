@@ -25,7 +25,7 @@ const notApproved = { approved: false, reason: 'not_approved' }
 const request = vi.fn<typeof fetch>()
 
 beforeEach(() => {
-  request.mockReset().mockRejectedValue(new Error('unexpected request'))
+  request.mockReset().mockImplementation(async () => Response.json({ data: [] }))
   vi.stubGlobal('fetch', request)
 })
 afterEach(() => {
@@ -38,6 +38,30 @@ function reply(data: unknown) {
 }
 
 describe('verifyConfirmationTemplateApproval', () => {
+  it.each(['503', 'pagination', 'hang'])('verifies a saved legacy ID despite unrelated prefixed %s', async failure => {
+    const legacy = { ...approved, name: 'confirmacion_con_imagen_v2' }
+    let unrelatedSignal: AbortSignal | undefined
+    request.mockImplementation((input, init) => {
+      if (new URL(String(input)).searchParams.get('name') === legacy.name) return Promise.resolve(Response.json({ data: [legacy] }))
+      unrelatedSignal = init?.signal as AbortSignal
+      if (failure === '503') return Promise.resolve(new Response(null, { status: 503 }))
+      if (failure === 'pagination') return Promise.resolve(Response.json({ data: [], paging: { next: 'https://example.invalid' } }))
+      return new Promise((_resolve, reject) => unrelatedSignal?.addEventListener('abort', () => reject(new Error('aborted'))))
+    })
+    const result = await Promise.race([
+      verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: '5678' }),
+      new Promise(resolve => setTimeout(() => resolve('slow'), 100)),
+    ])
+    expect(result).toEqual({ approved: true, templateId: '5678', templateName: legacy.name })
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(unrelatedSignal?.aborted).toBe(true)
+  })
+
+  it('rejects an unrelated ID even when the other lookup is incomplete', async () => {
+    reply({ data: [], paging: { next: 'https://example.invalid' } })
+    reply({ data: [{ ...approved, name: 'confirmacion_con_imagen_v2', id: '9999' }] })
+    expect(await verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: '5678' })).toEqual(unavailable)
+  })
   it('requires the prefixed name on activation and verifies the saved legacy ID after a different prefixed ID', async () => {
     const legacy = { ...approved, name: 'confirmacion_con_imagen_v2' }
     reply({ data: [legacy] })
@@ -68,8 +92,9 @@ describe('verifyConfirmationTemplateApproval', () => {
     reply({ data: [{ ...approved, name: 'confirmacion_con_imagen_v2', id: '9999' }] })
     expect(await verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: '5678' })).toEqual(notApproved)
     reply({ data: [{ ...approved, status: 'PAUSED' }] })
+    reply({ data: [] })
     expect(await verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: '5678' })).toEqual(notApproved)
-    expect(request).toHaveBeenCalledTimes(3)
+    expect(request).toHaveBeenCalledTimes(4)
   })
   it('reads only the workspace WABA, with a bounded, uncached, redirect-free HTTPS GET', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
@@ -92,14 +117,16 @@ describe('verifyConfirmationTemplateApproval', () => {
   it('checks a selected ID on every call, including after approval changes and between workspaces', async () => {
     const selected = { ...workspace, expectedTemplateId: '5678' }
     reply({ data: [approved] })
+    reply({ data: [] })
     reply({ data: [{ ...approved, status: 'PAUSED' }] })
+    reply({ data: [] })
     reply({ data: [{ ...approved, id: '9012' }] })
     reply({ data: [] })
     expect(await verifyConfirmationTemplateApproval(selected)).toStrictEqual({ approved: true, templateId: '5678', templateName: 'mokka_confirmacion_con_imagen_v2' })
     expect(await verifyConfirmationTemplateApproval(selected)).toStrictEqual(notApproved)
     expect(await verifyConfirmationTemplateApproval({ ...selected, wabaId: '4321', accessToken: 'other-test-token' })).toStrictEqual(notApproved)
-    expect(request).toHaveBeenCalledTimes(4)
-    const [input, options] = request.mock.calls[2]
+    expect(request).toHaveBeenCalledTimes(6)
+    const [input, options] = request.mock.calls[4]
     expect(new URL(String(input)).pathname).toBe('/v21.0/4321/message_templates')
     expect(options?.headers).toStrictEqual({ Authorization: 'Bearer other-test-token' })
   })
@@ -145,7 +172,7 @@ describe('verifyConfirmationTemplateApproval', () => {
   ])('fails closed on %s', async (_label, envelope) => {
     reply(envelope)
     expect(await verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: '5678' })).toStrictEqual(unavailable)
-    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledTimes(2)
   })
 
   it.each([
