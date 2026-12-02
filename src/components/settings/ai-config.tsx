@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Loader2, Sparkles, CheckCircle2, Trash2, Eye, EyeOff } from 'lucide-react';
+import { Loader2, Sparkles, CheckCircle2, Trash2, Eye, EyeOff, Settings2 } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
 import { Button } from '@/components/ui/button';
@@ -50,7 +50,101 @@ const KEY_PLACEHOLDER: Record<AiProvider, string> = {
   openai_compatible: 'your-api-key',
 };
 
-export function AiConfig() {
+/**
+ * Column scopes for the two screens that write the account AI config.
+ *
+ * The provider/key/model surface is centralised in Settings → AI; the
+ * prompt and auto-reply behaviour stays with the assistant. Each screen
+ * names the columns it owns so a save there can never overwrite the other
+ * screen's stored values with a stale copy (see `fields` in
+ * `POST /api/ai/config`).
+ */
+export const AI_PROVIDER_FIELDS = [
+  'provider',
+  'model',
+  'base_url',
+  'api_key',
+  'embeddings_api_key',
+] as const;
+
+export const AI_BEHAVIOUR_FIELDS = [
+  'system_prompt',
+  'is_active',
+  'auto_reply_enabled',
+  'auto_reply_max_per_conversation',
+  'handoff_agent_id',
+] as const;
+
+/** A `POST /api/ai/config` body plus its explicit write scope. */
+export interface AiConfigWriteBody {
+  fields: string[];
+  [key: string]: unknown;
+}
+
+export interface AiProviderFormState {
+  provider: AiProvider;
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+  keyEdited: boolean;
+  embeddingsKey: string;
+  embeddingsKeyEdited: boolean;
+}
+
+/**
+ * Provider/key payload. `api_key` / `embeddings_api_key` are omitted unless
+ * the admin retyped them (the API then reuses the stored, encrypted key);
+ * an emptied embeddings key is sent as `null` to clear it.
+ */
+export function aiProviderBody(state: AiProviderFormState): AiConfigWriteBody {
+  return {
+    fields: [...AI_PROVIDER_FIELDS],
+    provider: state.provider,
+    model: state.model.trim(),
+    base_url: state.provider === 'openai_compatible' ? state.baseUrl.trim() : null,
+    ...(state.keyEdited ? { api_key: state.apiKey.trim() } : {}),
+    ...(state.embeddingsKeyEdited
+      ? { embeddings_api_key: state.embeddingsKey.trim() || null }
+      : {}),
+  };
+}
+
+export interface AiBehaviourFormState {
+  provider: AiProvider;
+  model: string;
+  systemPrompt: string;
+  isActive: boolean;
+  autoReplyEnabled: boolean;
+  maxPerConversation: number;
+  handoffAgentId: string;
+}
+
+/**
+ * Behaviour payload. `provider`/`model` ride along because the API
+ * validates them on every save, but they are outside the scope, so the
+ * stored credentials are the ones that stay in place — and no secret is
+ * ever part of this body.
+ */
+export function aiBehaviourBody(state: AiBehaviourFormState): AiConfigWriteBody {
+  return {
+    fields: [...AI_BEHAVIOUR_FIELDS],
+    provider: state.provider,
+    model: state.model.trim(),
+    system_prompt: state.systemPrompt.trim() || null,
+    is_active: state.isActive,
+    auto_reply_enabled: state.autoReplyEnabled,
+    auto_reply_max_per_conversation: state.maxPerConversation,
+    handoff_agent_id: state.handoffAgentId || null,
+  };
+}
+
+/**
+ * Settings → AI: the account's provider, model, endpoint and keys, plus the
+ * "remove configuration" escape hatch. Rendered in Settings, not in the
+ * assistant, so every AI-using surface (drafts, auto-reply, Playground)
+ * shares one place to configure it.
+ */
+export function AiProviderConfig() {
   const { accountId, accountRole, profileLoading } = useAuth();
   const canEdit = accountRole ? canEditSettings(accountRole) : false;
   const t = useTranslations('Settings.aiConfig');
@@ -71,13 +165,6 @@ export function AiConfig() {
   const [embeddingsKey, setEmbeddingsKey] = useState('');
   const [embeddingsKeyEdited, setEmbeddingsKeyEdited] = useState(false);
   const [hasStoredEmbeddingsKey, setHasStoredEmbeddingsKey] = useState(false);
-  const [systemPrompt, setSystemPrompt] = useState('');
-  const [isActive, setIsActive] = useState(false);
-  const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
-  const [maxPerConversation, setMaxPerConversation] = useState(3);
-  // Empty string = leave unassigned (shared queue).
-  const [handoffAgentId, setHandoffAgentId] = useState('');
-  const [members, setMembers] = useState<AccountMember[]>([]);
 
   // Guard keyed on the account (not a bare boolean) so an in-place
   // account switch — ownership transfer, multi-account membership —
@@ -99,11 +186,6 @@ export function AiConfig() {
         setProvider(data.provider);
         setModel(data.model);
         setBaseUrl(data.base_url ?? '');
-        setSystemPrompt(data.system_prompt ?? '');
-        setIsActive(data.is_active);
-        setAutoReplyEnabled(data.auto_reply_enabled);
-        setMaxPerConversation(data.auto_reply_max_per_conversation ?? 3);
-        setHandoffAgentId(data.handoff_agent_id ?? '');
         setHasStoredKey(Boolean(data.has_key));
         setApiKey(data.has_key ? MASKED_KEY : '');
         setKeyEdited(false);
@@ -122,10 +204,6 @@ export function AiConfig() {
     if (!accountId || loadedAccountIdRef.current === accountId) return;
     loadedAccountIdRef.current = accountId;
     void fetchConfig();
-    // Members populate the handoff-target picker. Best-effort — on an
-    // older deployment without the endpoint the picker just shows the
-    // queue option.
-    void fetchAccountMembers().then(setMembers);
   }, [accountId, fetchConfig]);
 
   // Swap the model default when the provider changes, unless the user
@@ -140,24 +218,16 @@ export function AiConfig() {
     if (isDefaultModel) setModel(next === 'openai_compatible' ? '' : AI_PROVIDER_DEFAULT_MODEL[next]);
   };
 
-  const keyPayload = () => (keyEdited ? apiKey.trim() : undefined);
-
-  // undefined = leave unchanged; '' typed = null (clear); text = set.
-  const embeddingsKeyPayload = () =>
-    embeddingsKeyEdited ? embeddingsKey.trim() || null : undefined;
-
-  const buildBody = () => ({
-    provider,
-    model: model.trim(),
-    base_url: provider === 'openai_compatible' ? baseUrl.trim() : null,
-    api_key: keyPayload(),
-    embeddings_api_key: embeddingsKeyPayload(),
-    system_prompt: systemPrompt.trim() || null,
-    is_active: isActive,
-    auto_reply_enabled: autoReplyEnabled,
-    auto_reply_max_per_conversation: maxPerConversation,
-    handoff_agent_id: handoffAgentId || null,
-  });
+  const buildBody = () =>
+    aiProviderBody({
+      provider,
+      model,
+      baseUrl,
+      apiKey,
+      keyEdited,
+      embeddingsKey,
+      embeddingsKeyEdited,
+    });
 
   const handleTest = async () => {
     setTesting(true);
@@ -169,7 +239,7 @@ export function AiConfig() {
           provider,
           model: model.trim(),
           base_url: provider === 'openai_compatible' ? baseUrl.trim() : null,
-          api_key: keyPayload(),
+          api_key: keyEdited ? apiKey.trim() : undefined,
         }),
       });
       const data = await res.json();
@@ -232,10 +302,6 @@ export function AiConfig() {
         setHasStoredEmbeddingsKey(false);
         setEmbeddingsKey('');
         setEmbeddingsKeyEdited(false);
-        setIsActive(false);
-        setAutoReplyEnabled(false);
-        setSystemPrompt('');
-        setHandoffAgentId('');
       } else {
         const data = await res.json();
         toast.error(data.error ?? t('removeFailed'));
@@ -250,8 +316,7 @@ export function AiConfig() {
   if (loading || profileLoading) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('loadFailed')} {/* Re-using label or a global one, wait, loading is better. Let's use useTranslations from overview or just hardcode Loading... actually I should add loading to aiConfig */}
-        {/* Wait, I didn't add loading to aiConfig. I'll just use loading. */}
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('loading')}
       </div>
     );
   }
@@ -261,7 +326,7 @@ export function AiConfig() {
   return (
     <div>
       <SettingsPanelHead
-        title={t('title')}
+        title={t('settingsTitle')}
         description={t('description')}
       />
 
@@ -416,9 +481,156 @@ export function AiConfig() {
           </CardContent>
         </Card>
 
+        <div className="flex items-center justify-between">
+          {configured ? (
+            <Button
+              variant="ghost"
+              onClick={handleRemove}
+              disabled={!canEdit || removing}
+              className="text-destructive hover:text-destructive"
+            >
+              {removing ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="mr-2 h-4 w-4" />
+              )}
+              {t('remove')}
+            </Button>
+          ) : (
+            <span />
+          )}
+
+          <Button onClick={handleSave} disabled={disabled}>
+            {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {t('save')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The assistant's own surface: business context, on/off switches,
+ * auto-reply limits, handoff routing and the knowledge base. It saves only
+ * these columns — the provider and key it relies on come from Settings → AI.
+ */
+export function AiConfig() {
+  const { accountId, accountRole, profileLoading } = useAuth();
+  const canEdit = accountRole ? canEditSettings(accountRole) : false;
+  const t = useTranslations('Settings.aiConfig');
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  // Not rendered here, but the API validates them on every save and the
+  // stored values stay in place because they are outside this panel's scope.
+  const [provider, setProvider] = useState<AiProvider>('openai');
+  const [model, setModel] = useState(AI_PROVIDER_DEFAULT_MODEL.openai);
+  const [systemPrompt, setSystemPrompt] = useState('');
+  const [isActive, setIsActive] = useState(false);
+  const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
+  const [maxPerConversation, setMaxPerConversation] = useState(3);
+  // Empty string = leave unassigned (shared queue).
+  const [handoffAgentId, setHandoffAgentId] = useState('');
+  const [hasStoredEmbeddingsKey, setHasStoredEmbeddingsKey] = useState(false);
+  const [members, setMembers] = useState<AccountMember[]>([]);
+
+  const loadedAccountIdRef = useRef<string | null>(null);
+
+  const fetchConfig = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/ai/config');
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? t('loadFailed'));
+        return;
+      }
+      if (data.configured) {
+        setProvider(data.provider);
+        setModel(data.model);
+        setSystemPrompt(data.system_prompt ?? '');
+        setIsActive(data.is_active);
+        setAutoReplyEnabled(data.auto_reply_enabled);
+        setMaxPerConversation(data.auto_reply_max_per_conversation ?? 3);
+        setHandoffAgentId(data.handoff_agent_id ?? '');
+        setHasStoredEmbeddingsKey(Boolean(data.has_embeddings_key));
+      }
+    } catch {
+      toast.error(t('loadFailed'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!accountId || loadedAccountIdRef.current === accountId) return;
+    loadedAccountIdRef.current = accountId;
+    void fetchConfig();
+    // Members populate the handoff-target picker. Best-effort — on an
+    // older deployment without the endpoint the picker just shows the
+    // queue option.
+    void fetchAccountMembers().then(setMembers);
+  }, [accountId, fetchConfig]);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch('/api/ai/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          aiBehaviourBody({
+            provider,
+            model,
+            systemPrompt,
+            isActive,
+            autoReplyEnabled,
+            maxPerConversation,
+            handoffAgentId,
+          }),
+        ),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        invalidateAiAccountStatus();
+        toast.success(t('saveSuccess'));
+        await fetchConfig();
+      } else {
+        toast.error(data.error ?? t('saveFailed'));
+      }
+    } catch {
+      toast.error(t('saveFailed'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading || profileLoading) {
+    return (
+      <div className="flex items-center justify-center py-16 text-muted-foreground">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('loading')}
+      </div>
+    );
+  }
+
+  const disabled = !canEdit || saving;
+
+  return (
+    <div>
+      {!canEdit && (
+        <p className="mb-4 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          {t('adminOnlyConfig')}
+        </p>
+      )}
+
+      <div className="space-y-6">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">{t('behaviour')}</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Settings2 className="h-4 w-4 text-primary" /> {t('behaviour')}
+            </CardTitle>
             <CardDescription>
               {t('behaviourDesc')}
             </CardDescription>
@@ -524,32 +736,10 @@ export function AiConfig() {
         <AiKnowledgeCard
           accountId={accountId}
           canEdit={canEdit}
-          hasEmbeddingsKey={
-            embeddingsKeyEdited
-              ? embeddingsKey.trim().length > 0
-              : hasStoredEmbeddingsKey
-          }
+          hasEmbeddingsKey={hasStoredEmbeddingsKey}
         />
 
-        <div className="flex items-center justify-between">
-          {configured ? (
-            <Button
-              variant="ghost"
-              onClick={handleRemove}
-              disabled={!canEdit || removing}
-              className="text-destructive hover:text-destructive"
-            >
-              {removing ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Trash2 className="mr-2 h-4 w-4" />
-              )}
-              {t('remove')}
-            </Button>
-          ) : (
-            <span />
-          )}
-
+        <div className="flex items-center justify-end">
           <Button onClick={handleSave} disabled={disabled}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t('save')}

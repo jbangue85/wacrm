@@ -20,6 +20,8 @@ import { DealsSettings } from '@/components/settings/deals-settings';
 import { InboxSettings } from '@/components/settings/inbox-settings';
 import { MembersTab } from '@/components/settings/members-tab';
 import { ApiKeysSettings } from '@/components/settings/api-keys-settings';
+import { AiProviderConfig } from '@/components/settings/ai-config';
+import { AiUsageCard } from '@/components/agents/ai-usage';
 import {
   resolveSection,
   type SettingsSection,
@@ -84,6 +86,15 @@ function SettingsPageInner() {
     fields: <FieldsAndTagsPanel />,
     inbox: <InboxSettings />,
     deals: <DealsSettings />,
+    // Provider/key/model and token usage are account-wide, so they live in
+    // one place for every AI surface; the assistant keeps only its own
+    // behaviour prompt and auto-reply switches.
+    ai: (
+      <div className="space-y-6">
+        <AiProviderConfig />
+        <AiUsageCard />
+      </div>
+    ),
     members: <MembersTab />,
     api: <ApiKeysSettings />,
   };

@@ -127,17 +127,23 @@ describe('Shopify confirmation in the Logistics Assistant', () => {
       expect(html.includes('<option value="logistics"')).toBe(showLogistics);
       expect(html).toContain('<option value="customer-service"');
       expect(html).not.toContain('>AI usage<');
+      // The Playground sends admins to the central AI settings, not to the
+      // assistant page, for provider/key/model setup.
+      expect(html).toContain('href="/settings?tab=ai"');
     }
   });
 
-  it('keeps AI usage inside customer service and visible only to workspace administrators', async () => {
+  it('moves the provider, key and AI usage out of the assistant into Settings → AI', async () => {
     const { default: CustomerServicePage } = await import('@/app/(dashboard)/agents/customer-service/page');
-    for (const [role, canViewUsage] of [['owner', true], ['admin', true], ['agent', false]] as const) {
+    for (const role of ['owner', 'admin', 'agent'] as const) {
       auth.accountRole = role;
       const html = render(<CustomerServicePage />);
       expect(html).toContain('Customer Service Assistant');
-      expect(html).toContain('>Setup<');
-      expect(html.includes('>AI usage<')).toBe(canViewUsage);
+      // The assistant keeps its own behaviour surface and points at the one
+      // place that owns the provider, key, model and spend.
+      expect(html).not.toContain('>Setup<');
+      expect(html).not.toContain('>AI usage<');
+      expect(html).toContain('href="/settings?tab=ai"');
     }
   });
 

@@ -3,18 +3,12 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { ArrowLeft } from 'lucide-react';
-import { AiUsageCard } from '@/components/agents/ai-usage';
 import { AiConfig } from '@/components/settings/ai-config';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useAuth } from '@/hooks/use-auth';
-import { canEditSettings } from '@/lib/auth/roles';
 
 export default function CustomerServicePage() {
   const t = useTranslations('AssistantHub');
   const agents = useTranslations('Agents');
   const logistics = useTranslations('LogisticsAssistant');
-  const { accountRole } = useAuth();
-  const canViewUsage = !!accountRole && canEditSettings(accountRole);
 
   return (
     <div className="space-y-4">
@@ -27,16 +21,14 @@ export default function CustomerServicePage() {
           <h1 className="text-2xl font-bold tracking-tight">{t('customerService')}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{agents('description')}</p>
         </div>
-        <Link href="/agents#playground" className="text-sm text-primary underline focus-visible:outline-2 focus-visible:outline-ring">{t('openPlayground')}</Link>
+        <div className="flex flex-wrap items-center gap-4">
+          {/* The provider, key, model and token spend are account-wide and
+              live in Settings → AI; only this assistant's behaviour is here. */}
+          <Link href="/settings?tab=ai" className="text-sm text-primary underline focus-visible:outline-2 focus-visible:outline-ring">{t('aiProviderSettings')}</Link>
+          <Link href="/agents#playground" className="text-sm text-primary underline focus-visible:outline-2 focus-visible:outline-ring">{t('openPlayground')}</Link>
+        </div>
       </div>
-      <Tabs defaultValue="setup" key={String(canViewUsage)}>
-        <TabsList aria-label={t('customerService')}>
-          <TabsTrigger value="setup">{agents('tabSetup')}</TabsTrigger>
-          {canViewUsage && <TabsTrigger value="usage">{t('aiUsage')}</TabsTrigger>}
-        </TabsList>
-        <TabsContent value="setup" className="mt-3"><AiConfig /></TabsContent>
-        {canViewUsage && <TabsContent value="usage" className="mt-3"><AiUsageCard /></TabsContent>}
-      </Tabs>
+      <AiConfig />
     </div>
   );
 }

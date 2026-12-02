@@ -52,7 +52,7 @@ export default function AgentsPage() {
           </label>
         </div>
         <div key={accountId ?? 'no-workspace'} hidden={assistant !== 'customer-service'}>
-          <AiPlayground setupHref="/agents/customer-service" />
+          <AiPlayground setupHref="/settings?tab=ai" />
         </div>
         {assistant === 'logistics' && <LogisticsSimulation />}
       </section>

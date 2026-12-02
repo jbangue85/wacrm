@@ -15,6 +15,27 @@ import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
 
+/**
+ * Every column a save may write. Optional `fields` scopes let each screen
+ * write only the columns it renders (settings → provider/key/model/endpoint,
+ * assistant → prompt and auto-reply behaviour) so neither one can overwrite
+ * the other's saved values with a stale copy.
+ */
+const AI_CONFIG_FIELDS = [
+  'provider',
+  'model',
+  'base_url',
+  'system_prompt',
+  'is_active',
+  'auto_reply_enabled',
+  'auto_reply_max_per_conversation',
+  'handoff_agent_id',
+  'api_key',
+  'embeddings_api_key',
+] as const
+
+type AiConfigField = (typeof AI_CONFIG_FIELDS)[number]
+
 function bad(message: string) {
   return NextResponse.json({ error: message }, { status: 400 })
 }
@@ -82,6 +103,27 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null)
     if (!body || typeof body !== 'object') return bad(t('common.invalidRequestBody'))
 
+    // Optional explicit write scope: when present, only the named columns are
+    // written and every other column keeps its stored value. Absent → the
+    // legacy full-row write, unchanged. Unknown names are rejected so a typo
+    // can never turn into a silent no-op.
+    const rawFields = (body as { fields?: unknown }).fields
+    let scope: ReadonlySet<string> | null = null
+    if (rawFields !== undefined) {
+      if (
+        !Array.isArray(rawFields) ||
+        rawFields.some(
+          (field) =>
+            typeof field !== 'string' ||
+            !(AI_CONFIG_FIELDS as readonly string[]).includes(field),
+        )
+      ) {
+        return bad(t('common.invalidRequestBody'))
+      }
+      scope = new Set(rawFields as string[])
+    }
+    const owns = (field: AiConfigField) => scope === null || scope.has(field)
+
     const provider = body.provider as AiProvider
     if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'openai_compatible') {
       return bad(t('ai.providerInvalid'))
@@ -140,9 +182,17 @@ export async function POST(request: Request) {
       .eq('account_id', accountId)
       .maybeSingle()
 
+    // Effective credentials: an out-of-scope field never influences
+    // validation, key reuse, or the write — the stored value wins. On a
+    // first save (no row yet) the body values are the ones being created.
+    const effectiveProvider: AiProvider =
+      owns('provider') || !existing ? provider : (existing.provider as AiProvider)
+    const effectiveModel =
+      owns('model') || !existing ? model : String(existing.model ?? '')
+
     let apiKeyPlain: string
-    let baseUrl: string | null = null
-    if (provider === 'openai_compatible') {
+    let baseUrl: string | null = owns('base_url') ? null : (existing?.base_url ?? null)
+    if (owns('base_url') && effectiveProvider === 'openai_compatible') {
       const candidate = baseUrlProvided
         ? requestedBaseUrl
         : existing?.provider === 'openai_compatible'
@@ -158,7 +208,7 @@ export async function POST(request: Request) {
     }
     if (rawKey) {
       apiKeyPlain = rawKey
-    } else if (existing?.api_key && canReuseStoredAiKey(existing, provider, baseUrl)) {
+    } else if (existing?.api_key && canReuseStoredAiKey(existing, effectiveProvider, baseUrl)) {
       try {
         apiKeyPlain = decrypt(existing.api_key)
       } catch {
@@ -171,19 +221,20 @@ export async function POST(request: Request) {
     // Only spend a provider round-trip when the credentials that affect
     // reachability actually changed. A save that just flips a toggle or
     // edits the system prompt on an existing, already-validated config
-    // skips the call — no wasted token/latency on the account's key.
+    // skips the call — no wasted token/latency on the account's key. The
+    // same applies when the save doesn't own the credential columns.
     const credentialsChanged =
       !existing ||
       rawKey !== '' ||
-      provider !== existing.provider ||
-      model !== existing.model ||
-      baseUrl !== (existing.base_url ?? null)
+      effectiveProvider !== existing.provider ||
+      (owns('model') && model !== existing.model) ||
+      (owns('base_url') && baseUrl !== (existing.base_url ?? null))
 
     if (credentialsChanged) {
       try {
         await validateAiCredentials({
-          provider,
-          model,
+          provider: effectiveProvider,
+          model: effectiveModel,
           apiKey: apiKeyPlain,
           baseUrl,
           systemPrompt,
@@ -223,22 +274,29 @@ export async function POST(request: Request) {
     }
 
     const encryptedKey = rawKey ? encrypt(rawKey) : null
-    const shared: Record<string, unknown> = {
-      provider,
-      model,
-      base_url: baseUrl,
-      system_prompt: systemPrompt,
-      is_active: isActive,
-      auto_reply_enabled: autoReplyEnabled,
-      auto_reply_max_per_conversation: maxPer,
+    // Only the owned columns go into the patch; everything else keeps the
+    // value already stored (or, on insert, its legacy default).
+    const shared: Record<string, unknown> = {}
+    if (owns('provider')) shared.provider = provider
+    if (owns('model')) shared.model = model
+    if (owns('base_url')) shared.base_url = baseUrl
+    if (owns('system_prompt')) shared.system_prompt = systemPrompt
+    if (owns('is_active')) shared.is_active = isActive
+    if (owns('auto_reply_enabled')) shared.auto_reply_enabled = autoReplyEnabled
+    if (owns('auto_reply_max_per_conversation')) {
+      shared.auto_reply_max_per_conversation = maxPer
     }
     // Only touch the handoff target when the form actually sent the field,
     // so a partial save (e.g. flipping a toggle) doesn't wipe it.
-    if (handoffProvided) shared.handoff_agent_id = handoffAgentId
-    if (rawEmbeddingsKey) {
-      shared.embeddings_api_key = encrypt(rawEmbeddingsKey)
-    } else if (clearEmbeddingsKey) {
-      shared.embeddings_api_key = null
+    if (owns('handoff_agent_id') && handoffProvided) {
+      shared.handoff_agent_id = handoffAgentId
+    }
+    if (owns('embeddings_api_key')) {
+      if (rawEmbeddingsKey) {
+        shared.embeddings_api_key = encrypt(rawEmbeddingsKey)
+      } else if (clearEmbeddingsKey) {
+        shared.embeddings_api_key = null
+      }
     }
 
     if (existing) {
@@ -258,7 +316,23 @@ export async function POST(request: Request) {
         account_id: accountId,
         created_by: userId,
         api_key: encryptedKey, // guaranteed non-null: rawKey required when no existing row
-        ...shared,
+        // A scoped first save creates the row with the legacy defaults for
+        // the columns it doesn't own, so the create needs no schema change.
+        provider: effectiveProvider,
+        model: effectiveModel,
+        base_url: baseUrl,
+        system_prompt: owns('system_prompt') ? systemPrompt : null,
+        is_active: owns('is_active') ? isActive : false,
+        auto_reply_enabled: owns('auto_reply_enabled') ? autoReplyEnabled : false,
+        auto_reply_max_per_conversation: owns('auto_reply_max_per_conversation')
+          ? maxPer
+          : 3,
+        handoff_agent_id:
+          owns('handoff_agent_id') && handoffProvided ? handoffAgentId : null,
+        ...(owns('embeddings_api_key') &&
+        (rawEmbeddingsKey || clearEmbeddingsKey)
+          ? { embeddings_api_key: shared.embeddings_api_key }
+          : {}),
       })
       if (insErr) {
         console.error('[ai/config POST] insert error:', insErr)
