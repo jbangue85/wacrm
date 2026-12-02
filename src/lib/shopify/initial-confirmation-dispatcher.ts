@@ -129,6 +129,10 @@ async function preflight(db: Db, row: Candidate, budget: AbortSignal): Promise<P
   }
   if (!(await checkImage(image.url, budget))) return null
 
+  const approval = await beforeDeadline(budget, () => verifyConfirmationTemplateApproval({ wabaId, accessToken, expectedTemplateId }))
+  if (!approval.approved && approval.reason === 'unavailable') throw new Error('Approval unavailable')
+  if (!approval.approved || approval.templateId !== expectedTemplateId) return null
+
   // Static QUICK_REPLY buttons are part of the Meta template. No order data or new reply
   // behavior is attached; exact-order reply handling belongs to a separate change.
   const request = {
@@ -136,13 +140,11 @@ async function preflight(db: Db, row: Candidate, budget: AbortSignal): Promise<P
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
     body: JSON.stringify({
       messaging_product: 'whatsapp', recipient_type: 'individual', to: phone.slice(1), type: 'template',
-      template: { name: ORDER_CONFIRMATION_KEY.name, language: { code: ORDER_CONFIRMATION_KEY.language },
+      template: { name: approval.templateName, language: { code: ORDER_CONFIRMATION_KEY.language },
         components: buildSendComponents(template, { body: values, headerMediaUrl: image.url }) },
     }),
   }
-  const approval = await beforeDeadline(budget, () => verifyConfirmationTemplateApproval({ wabaId, accessToken, expectedTemplateId }))
-  if (!approval.approved && approval.reason === 'unavailable') throw new Error('Approval unavailable')
-  return approval.approved && approval.templateId === expectedTemplateId ? request : null
+  return request
 }
 
 async function readProviderReply(body: ReadableStream<Uint8Array>) {

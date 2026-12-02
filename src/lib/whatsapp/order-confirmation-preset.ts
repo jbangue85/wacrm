@@ -1,7 +1,7 @@
 import type { TemplatePayload } from './template-validators'
 
 export const ORDER_CONFIRMATION_KEY = {
-  name: 'confirmacion_con_imagen_v2',
+  name: 'mokka_confirmacion_con_imagen_v2',
   language: 'es',
 } as const
 

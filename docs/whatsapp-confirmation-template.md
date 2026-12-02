@@ -1,6 +1,6 @@
 # Install the WhatsApp order confirmation template
 
-In a workspace with WhatsApp connected, open [Settings → Templates](/settings?tab=templates) as a workspace admin or owner. Select **Install templates** (**Instalar plantillas** in Spanish) once. The button installs only the Spanish (`es`) order confirmation preset, `confirmacion_con_imagen_v2`. It uses a synthetic sample image for Meta's review; it does not send WhatsApp messages to customers. **New Template** still opens the manual editor.
+In a workspace with WhatsApp connected, open [Settings → Templates](/settings?tab=templates) as a workspace admin or owner. Select **Install templates** (**Instalar plantillas** in Spanish) once. The button installs only the Spanish (`es`) order confirmation preset, `mokka_confirmacion_con_imagen_v2`. It uses a synthetic sample image for Meta's review; it does not send WhatsApp messages to customers. **New Template** still opens the manual editor.
 
 - **Pending:** Meta has the template and approval is still pending. Wait for review, then use **Sync from Meta** to refresh the list.
 - **Approved:** Meta returned an approved status.

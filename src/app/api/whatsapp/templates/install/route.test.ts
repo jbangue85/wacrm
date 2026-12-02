@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetRateLimitForTests, RATE_LIMITS } from '@/lib/rate-limit'
 import { POST } from './route'
 
-const NAME = 'confirmacion_con_imagen_v2'
+const NAME = 'mokka_confirmacion_con_imagen_v2'
 const KEY = { name: NAME, language: 'es' }
 const BODY = 'Hola, {{1}}\n\nQueremos confirmar los detalles de tu pedido y la dirección en donde sera entregado:\n✔ Producto: {{2}}\n✔ Valor: {{3}}\n📍 Dirección: {{4}}\n\nSi toda la información es correcta, pulsa en Confirmar Pedido para continuar con el envío 👇🏼'
 const SAMPLE = ['Cliente de ejemplo', 'Producto de ejemplo', '$50.000', 'Dirección ficticia']
@@ -46,7 +46,7 @@ vi.mock('@/lib/supabase/server', () => ({
             profiles: { ...tenant, account_role: role },
             accounts: { id: tenant.account_id, name: 'Workspace' },
             whatsapp_config: config,
-            message_templates: local,
+            message_templates: local && ('name' in local) && local.name !== filters.name ? null : local,
           }
           return { data: rows[table], error: null }
         },
@@ -152,6 +152,22 @@ describe('POST /api/whatsapp/templates/install', () => {
       { type: 'BUTTONS', buttons: BUTTONS },
     ] })
     expect(writes).toHaveBeenCalledExactlyOnceWith({ ...tenant, ...KEY, user_id: 'user-1', category: 'Utility', header_type: 'image', header_handle: 'demo-handle', body_text: BODY, buttons: BUTTONS, sample_values: { body: SAMPLE }, status: 'PENDING', meta_template_id: '987', last_submitted_at: expect.any(String) })
+  })
+
+  it('leaves the old local and remote identity untouched and submits only the prefixed preset', async () => {
+    local = { id: 'old-local', name: 'confirmacion_con_imagen_v2', status: 'DRAFT', meta_template_id: null }
+    lookup({ ...template, id: 'old-meta', name: 'confirmacion_con_imagen_v2', status: 'APPROVED' })
+    upload()
+    fetchMeta.mockResolvedValueOnce(Response.json({ id: 'new-meta', status: 'PENDING' }))
+    const res = await install()
+    expect(res.status).toBe(201)
+    expect(await res.json()).toStrictEqual({ success: true, outcome: 'submitted', template: { ...KEY, id: 'local-1', meta_template_id: 'new-meta', status: 'PENDING' } })
+    expect(read).toHaveBeenCalledWith('message_templates', { ...tenant, ...KEY })
+    expect(fetchMeta).toHaveBeenCalledTimes(4)
+    expect(String(fetchMeta.mock.calls[0][0])).toContain(`name=${NAME}`)
+    expect(JSON.parse(String(fetchMeta.mock.calls[3][1]?.body)).name).toBe(NAME)
+    expect(fetchMeta.mock.calls.every(([, init]) => init?.method !== 'DELETE')).toBe(true)
+    expect(writes).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...KEY, meta_template_id: 'new-meta' }))
   })
 
   it('does not touch a same-key local draft', async () => {

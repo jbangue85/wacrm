@@ -69,7 +69,7 @@ beforeEach(() => {
   config = { ...whatsapp }
   settings = null
   requireRole.mockResolvedValue({ accountId, userId })
-  approve.mockResolvedValue({ approved: true, templateId: '789' })
+  approve.mockResolvedValue({ approved: true, templateId: '789', templateName: 'mokka_confirmacion_con_imagen_v2' })
   rpc.mockResolvedValue({ data: { status: 'saved', enabled: true, generation } })
   from.mockImplementation((table: string) => ({ select: () => ({
     match: (filter: Record<string, string>) => {

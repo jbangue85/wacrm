@@ -6,7 +6,7 @@ vi.mock('server-only', () => ({}))
 const workspace = { wabaId: '1234', accessToken: 'workspace-test-token' }
 const approved = {
   id: '5678',
-  name: 'confirmacion_con_imagen_v2',
+  name: 'mokka_confirmacion_con_imagen_v2',
   language: 'es',
   status: 'APPROVED',
   category: 'UTILITY',
@@ -38,16 +38,49 @@ function reply(data: unknown) {
 }
 
 describe('verifyConfirmationTemplateApproval', () => {
+  it('requires the prefixed name on activation and verifies the saved legacy ID after a different prefixed ID', async () => {
+    const legacy = { ...approved, name: 'confirmacion_con_imagen_v2' }
+    reply({ data: [legacy] })
+    expect(await verifyConfirmationTemplateApproval(workspace)).toEqual(notApproved)
+    expect(request).toHaveBeenCalledTimes(1)
+    reply({ data: [{ ...approved, id: '9012' }] })
+    reply({ data: [legacy] })
+    expect(await verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: '5678' })).toEqual({ approved: true, templateId: '5678', templateName: legacy.name })
+    expect(new URL(String(request.mock.calls[2][0])).searchParams.get('name')).toBe(legacy.name)
+    expect(request.mock.calls[2][1]?.signal).toBe(request.mock.calls[1][1]?.signal)
+  })
+
+  it.each([
+    ['paused', { data: [{ ...approved, name: 'confirmacion_con_imagen_v2', status: 'PAUSED' }] }, notApproved],
+    ['wrong language', { data: [{ ...approved, name: 'confirmacion_con_imagen_v2', language: 'es_MX' }] }, notApproved],
+    ['wrong definition', { data: [{ ...approved, name: 'confirmacion_con_imagen_v2', category: 'MARKETING' }] }, notApproved],
+    ['malformed', { data: [{ ...approved, name: 'confirmacion_con_imagen_v2', components: null }] }, unavailable],
+    ['incomplete', { data: [], paging: { next: 'https://example.invalid' } }, unavailable],
+  ])('fails closed on legacy %s', async (_label, legacy, expected) => {
+    reply({ data: [] })
+    reply(legacy)
+    expect(await verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: '5678' })).toEqual(expected)
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it('never substitutes another legacy ID or falls back for a paused saved prefixed ID', async () => {
+    reply({ data: [] })
+    reply({ data: [{ ...approved, name: 'confirmacion_con_imagen_v2', id: '9999' }] })
+    expect(await verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: '5678' })).toEqual(notApproved)
+    reply({ data: [{ ...approved, status: 'PAUSED' }] })
+    expect(await verifyConfirmationTemplateApproval({ ...workspace, expectedTemplateId: '5678' })).toEqual(notApproved)
+    expect(request).toHaveBeenCalledTimes(3)
+  })
   it('reads only the workspace WABA, with a bounded, uncached, redirect-free HTTPS GET', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     reply({ data: [{ ...approved, components: [body, header, buttons] }], paging: { cursors: { before: 'a', after: 'b' } } })
-    expect(await verifyConfirmationTemplateApproval(workspace)).toStrictEqual({ approved: true, templateId: '5678' })
+    expect(await verifyConfirmationTemplateApproval(workspace)).toStrictEqual({ approved: true, templateId: '5678', templateName: 'mokka_confirmacion_con_imagen_v2' })
     expect(request).toHaveBeenCalledTimes(1)
     const [input, options] = request.mock.calls[0]
     const url = new URL(String(input))
     expect(`${url.origin}${url.pathname}`).toBe('https://graph.facebook.com/v21.0/1234/message_templates')
     expect([...url.searchParams]).toStrictEqual([
-      ['name', 'confirmacion_con_imagen_v2'], ['fields', 'id,name,language,status,category,components'],
+      ['name', 'mokka_confirmacion_con_imagen_v2'], ['fields', 'id,name,language,status,category,components'],
     ])
     expect(timeout).toHaveBeenCalledExactlyOnceWith(10_000)
     expect(options).toStrictEqual({
@@ -61,10 +94,11 @@ describe('verifyConfirmationTemplateApproval', () => {
     reply({ data: [approved] })
     reply({ data: [{ ...approved, status: 'PAUSED' }] })
     reply({ data: [{ ...approved, id: '9012' }] })
-    expect(await verifyConfirmationTemplateApproval(selected)).toStrictEqual({ approved: true, templateId: '5678' })
+    reply({ data: [] })
+    expect(await verifyConfirmationTemplateApproval(selected)).toStrictEqual({ approved: true, templateId: '5678', templateName: 'mokka_confirmacion_con_imagen_v2' })
     expect(await verifyConfirmationTemplateApproval(selected)).toStrictEqual(notApproved)
     expect(await verifyConfirmationTemplateApproval({ ...selected, wabaId: '4321', accessToken: 'other-test-token' })).toStrictEqual(notApproved)
-    expect(request).toHaveBeenCalledTimes(3)
+    expect(request).toHaveBeenCalledTimes(4)
     const [input, options] = request.mock.calls[2]
     expect(new URL(String(input)).pathname).toBe('/v21.0/4321/message_templates')
     expect(options?.headers).toStrictEqual({ Authorization: 'Bearer other-test-token' })

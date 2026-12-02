@@ -68,7 +68,7 @@ describe('Shopify confirmation in the Logistics Assistant', () => {
     expect(html).toContain('Catalog access is authorized.');
     expect(html).toContain('Leave this off until dispatch and test-mode prerequisites have been verified.');
     expect(html).toContain('/settings?tab=templates');
-    expect(html).toContain('confirmacion_con_imagen_v2');
+    expect(html).toContain('mokka_confirmacion_con_imagen_v2');
     const confirm = render(<EnableConfirmationCopy shop={shop} />);
     expect(confirm).toContain(shop);
     expect(confirm).toContain('new cash-on-delivery orders');

@@ -7,7 +7,7 @@ const [expectedHeader, expectedBody, expectedButtons] = definition.components
 const MAX_RESPONSE_BYTES = 128 * 1024
 
 export type ConfirmationTemplateApproval =
-  | { approved: true; templateId: string }
+  | { approved: true; templateId: string; templateName: string }
   | { approved: false; reason: 'not_approved' | 'unavailable' }
 
 const unavailable = () => ({ approved: false, reason: 'unavailable' } as const)
@@ -86,49 +86,61 @@ export async function verifyConfirmationTemplateApproval({ wabaId, accessToken, 
   if (!isMetaId(wabaId) || !/^[\x21-\x7e]+$/.test(accessToken) ||
       (expectedTemplateId !== undefined && !isMetaId(expectedTemplateId))) return unavailable()
 
-  try {
-    const params = new URLSearchParams({ name: definition.name, fields: 'id,name,language,status,category,components' })
-    const signal = AbortSignal.timeout(10_000)
-    const response = await fetch(`https://graph.facebook.com/v21.0/${wabaId}/message_templates?${params}`, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${accessToken}` },
-      cache: 'no-store',
-      redirect: 'error',
-      signal,
-    })
-    if (response.status !== 200 || response.redirected) {
-      void response.body?.cancel().catch(() => {})
-      return unavailable()
-    }
-    if (!response.body) return unavailable()
-    const result = await readBoundedJson(response.body, signal)
-    if (!isRecord(result) || 'error' in result || !Array.isArray(result.data) || !isCompletePage(result)) {
-      return unavailable()
-    }
+  const signal = AbortSignal.timeout(10_000)
 
-    const seenIds = new Set<string>()
-    let candidate: { id: string; status: unknown; category: unknown; components: unknown } | undefined
-    for (const row of result.data as unknown[]) {
-      if (!isRecord(row) || typeof row.name !== 'string' || !row.name.trim() ||
-          typeof row.language !== 'string' || !row.language.trim() || !isMetaId(row.id) ||
-          seenIds.has(row.id)) return unavailable()
-      seenIds.add(row.id)
-      if (row.name === definition.name && row.language === definition.language) {
-        if (candidate) return unavailable()
-        const { id, status, category, components } = row
-        candidate = { id, status, category, components }
+  async function lookup(name: string): Promise<ConfirmationTemplateApproval | 'absent'> {
+    try {
+      signal.throwIfAborted()
+      const params = new URLSearchParams({ name, fields: 'id,name,language,status,category,components' })
+      const response = await fetch(`https://graph.facebook.com/v21.0/${wabaId}/message_templates?${params}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store',
+        redirect: 'error',
+        signal,
+      })
+      if (response.status !== 200 || response.redirected) {
+        void response.body?.cancel().catch(() => {})
+        return unavailable()
       }
-    }
-    if (!candidate) return notApproved()
-    if (typeof candidate.status !== 'string' || typeof candidate.category !== 'string' ||
-        !Array.isArray(candidate.components)) return unavailable()
+      if (!response.body) return unavailable()
+      const result = await readBoundedJson(response.body, signal)
+      if (!isRecord(result) || 'error' in result || !Array.isArray(result.data) || !isCompletePage(result)) {
+        return unavailable()
+      }
 
-    if ((expectedTemplateId !== undefined && candidate.id !== expectedTemplateId) ||
-        candidate.status !== 'APPROVED' || candidate.category !== definition.category ||
-        !matchesComponents(candidate.components)) return notApproved()
-    return { approved: true, templateId: candidate.id }
-  } catch {
-    // Never propagate transport errors, upstream payloads, or authorization data.
-    return unavailable()
+      const seenIds = new Set<string>()
+      let candidate: { id: string; status: unknown; category: unknown; components: unknown } | undefined
+      for (const row of result.data as unknown[]) {
+        if (!isRecord(row) || typeof row.name !== 'string' || !row.name.trim() ||
+            typeof row.language !== 'string' || !row.language.trim() || !isMetaId(row.id) ||
+            seenIds.has(row.id)) return unavailable()
+        seenIds.add(row.id)
+        if (row.name === name && row.language === definition.language) {
+          if (candidate) return unavailable()
+          const { id, status, category, components } = row
+          candidate = { id, status, category, components }
+        }
+      }
+      if (!candidate) {
+        return expectedTemplateId !== undefined && !seenIds.has(expectedTemplateId) ? 'absent' : notApproved()
+      }
+      if (typeof candidate.status !== 'string' || typeof candidate.category !== 'string' ||
+          !Array.isArray(candidate.components)) return unavailable()
+      if (expectedTemplateId !== undefined && candidate.id !== expectedTemplateId) {
+        return expectedTemplateId !== undefined && !seenIds.has(expectedTemplateId) ? 'absent' : notApproved()
+      }
+      if (candidate.status !== 'APPROVED' || candidate.category !== definition.category ||
+          !matchesComponents(candidate.components)) return notApproved()
+      return { approved: true, templateId: candidate.id, templateName: name }
+    } catch {
+      // Never propagate transport errors, upstream payloads, or authorization data.
+      return unavailable()
+    }
   }
+
+  const prefixed = await lookup(definition.name)
+  if (prefixed !== 'absent') return prefixed
+  const legacy = await lookup('confirmacion_con_imagen_v2')
+  return legacy === 'absent' ? notApproved() : legacy
 }

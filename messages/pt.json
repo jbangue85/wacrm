@@ -1137,7 +1137,7 @@
       "clientId": "ID do cliente do app da Shopify",
       "catalogHint": "Use o ID do cliente do app instalado na Shopify com a permissão read_products. O servidor usa o segredo do app já salvo na conexão da Shopify; não o informe aqui.",
       "authorizeCatalog": "Autorizar catálogo",
-      "templateHint": "Use o instalador de modelos para enviar confirmacion_con_imagen_v2 para aprovação, se necessário.",
+      "templateHint": "Use o instalador de modelos para enviar mokka_confirmacion_con_imagen_v2 para aprovação, se necessário.",
       "templateSettings": "Abrir modelos do WhatsApp",
       "confirmTitle": "Ativar a confirmação de pedidos da Shopify?",
       "confirmDescription": "Somente novos pedidos com pagamento na entrega criados em {shop} após a ativação serão elegíveis. Os pedidos existentes não serão processados. Antes da ativação, a aprovação do modelo será verificada com a Meta.",
@@ -1787,6 +1787,7 @@
       "description": "Crie modelos e envie-os à Meta para aprovação. Use \"Sincronizar da Meta\" para importar modelos aprovados em outro lugar.",
       "install": {
         "action": "Instalar modelos",
+        "presetHint": "Modelo: mokka_confirmacion_con_imagen_v2",
         "installing": "Instalando…",
         "submittedPending": "Modelo enviado à Meta. A aprovação está pendente.",
         "submittedApproved": "Modelo enviado e aprovado pela Meta.",

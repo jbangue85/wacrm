@@ -1137,7 +1137,7 @@
       "clientId": "ID de cliente de la app de Shopify",
       "catalogHint": "Usa el ID de cliente de la app instalada en Shopify con el permiso read_products. El servidor usa el secreto de la app ya guardado en la conexión de Shopify; no lo ingreses aquí.",
       "authorizeCatalog": "Autorizar catálogo",
-      "templateHint": "Usa el instalador de plantillas para enviar confirmacion_con_imagen_v2 a aprobación si hace falta.",
+      "templateHint": "Usa el instalador de plantillas para enviar mokka_confirmacion_con_imagen_v2 a aprobación si hace falta.",
       "templateSettings": "Abrir plantillas de WhatsApp",
       "confirmTitle": "¿Activar la confirmación de pedidos de Shopify?",
       "confirmDescription": "Solo serán elegibles los pedidos nuevos contraentrega creados en {shop} después de la activación. No se procesarán los pedidos existentes. Se comprobará con Meta que la plantilla esté aprobada antes de activar la confirmación.",
@@ -1787,6 +1787,7 @@
       "description": "Crea plantillas y envíalas a Meta para su aprobación. Usa \"Sincronizar desde Meta\" para traer plantillas aprobadas en otro lugar.",
       "install": {
         "action": "Instalar plantillas",
+        "presetHint": "Plantilla: mokka_confirmacion_con_imagen_v2",
         "installing": "Instalando…",
         "submittedPending": "Plantilla enviada a Meta. La aprobación está pendiente.",
         "submittedApproved": "Plantilla enviada y aprobada por Meta.",

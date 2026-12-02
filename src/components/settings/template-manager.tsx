@@ -193,10 +193,13 @@ export function InstallTemplatesAction({ onInstalled }: {
   }
 
   return (
-    <Button type="button" variant="outline" disabled={installing} onClick={() => install(accountId)}>
-      {installing && <Loader2 className="size-4 animate-spin" />}
-      {installing ? t('installing') : t('action')}
-    </Button>
+    <div className="flex flex-col items-start gap-1">
+      <Button type="button" variant="outline" disabled={installing} onClick={() => install(accountId)}>
+        {installing && <Loader2 className="size-4 animate-spin" />}
+        {installing ? t('installing') : t('action')}
+      </Button>
+      <span className="text-xs text-muted-foreground">{t('presetHint')}</span>
+    </div>
   );
 }
 

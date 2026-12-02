@@ -8,7 +8,7 @@ const expectedBody = 'Hola, {{1}}\n\nQueremos confirmar los detalles de tu pedid
 describe('order confirmation preset', () => {
   it('builds exactly one fixed Spanish utility definition, with positional synthetic values', () => {
     expect(buildMetaTemplatePayload(orderConfirmationPayload('demo-handle'))).toStrictEqual({
-      name: 'confirmacion_con_imagen_v2',
+      name: 'mokka_confirmacion_con_imagen_v2',
       language: 'es',
       category: 'UTILITY',
       components: [

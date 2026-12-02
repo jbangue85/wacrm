@@ -64,7 +64,7 @@ function click() {
 function successfulInstall(outcome: 'submitted' | 'existing', status?: string) {
   return Response.json({
     success: true, outcome,
-    template: { id: 'local-id', meta_template_id: 'meta-id', name: 'confirmacion_con_imagen_v2', language: 'es', status },
+    template: { id: 'local-id', meta_template_id: 'meta-id', name: 'mokka_confirmacion_con_imagen_v2', language: 'es', status },
   }, { status: outcome === 'submitted' ? 201 : 200 });
 }
 
@@ -80,7 +80,9 @@ afterEach(() => vi.unstubAllGlobals());
 describe('Install templates in settings', () => {
   it.each(['admin', 'owner'] as const)('shows the Spanish action for %s without installing on render', (role) => {
     setAccount(role);
-    expect(renderAction('es')).toContain('Instalar plantillas');
+    const html = renderAction('es');
+    expect(html).toContain('Instalar plantillas');
+    expect(html).toContain('mokka_confirmacion_con_imagen_v2');
     expect(fetchInstall).not.toHaveBeenCalled();
   });
 
@@ -151,7 +153,9 @@ describe('Install templates in settings', () => {
     ['pt', 'Instalar modelos', 'O modelo já existe na Meta e está aprovado.', 'Conecte o WhatsApp antes de instalar o modelo.'],
   ] as const)('localizes install feedback in %s', async (locale, label, approved, error) => {
     fetchInstall.mockResolvedValueOnce(successfulInstall('existing', 'APPROVED'));
-    expect(renderAction(locale)).toContain(label);
+    const html = renderAction(locale);
+    expect(html).toContain(label);
+    expect(html).toContain('mokka_confirmacion_con_imagen_v2');
     await click();
     expect(successToast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(approved));
     fetchInstall.mockResolvedValueOnce(Response.json({ code: 'whatsapp_not_connected' }, { status: 400 }));

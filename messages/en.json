@@ -1137,7 +1137,7 @@
       "clientId": "Shopify app client ID",
       "catalogHint": "Use the client ID of the installed Shopify app with the read_products scope. The server uses the app secret already saved in the Shopify connection; don’t enter it here.",
       "authorizeCatalog": "Authorize catalog",
-      "templateHint": "Use the template installer to submit confirmacion_con_imagen_v2 for approval if needed.",
+      "templateHint": "Use the template installer to submit mokka_confirmacion_con_imagen_v2 for approval if needed.",
       "templateSettings": "Open WhatsApp templates",
       "confirmTitle": "Enable Shopify order confirmation?",
       "confirmDescription": "Only new cash-on-delivery orders created in {shop} after activation will be eligible. Existing orders will not be processed. The CRM checks approval with Meta before activation.",
@@ -1787,6 +1787,7 @@
       "description": "Create templates and submit them to Meta for approval. Use \"Sync from Meta\" to pull templates approved elsewhere.",
       "install": {
         "action": "Install templates",
+        "presetHint": "Preset: mokka_confirmacion_con_imagen_v2",
         "installing": "Installing…",
         "submittedPending": "Template submitted to Meta. Approval is pending.",
         "submittedApproved": "Template submitted and approved by Meta.",

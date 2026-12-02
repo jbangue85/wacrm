@@ -72,14 +72,14 @@ function database({ pages = [[candidate]], shopRow = shop, configRow = config, r
   return { db: { rpc, from } as unknown as ReturnType<typeof supabaseAdmin>, rpc, from }
 }
 
-function providers({ url = image, fallbackUrl = image.replace('variant', 'product'), mime = 'image/jpeg', meta = approved } = {}) {
+function providers({ url = image, fallbackUrl = image.replace('variant', 'product'), mime = 'image/jpeg', meta = approved, metaResponse = Response.json({ data: [meta] }) } = {}) {
   fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'mock-catalog-token', scope: 'read_orders,read_products' }))
     .mockResolvedValueOnce(Response.json({ data: { nodes: [
       { id: product_id, featuredMedia: { __typename: 'MediaImage', image: { url: fallbackUrl } } },
       { id: variant_id, product: { id: product_id }, image: { url } },
     ] } }))
     .mockResolvedValueOnce(new Response(null, { headers: { 'Content-Type': mime, 'Content-Length': '10000' } }))
-    .mockResolvedValueOnce(Response.json({ data: [meta] }))
+    .mockResolvedValueOnce(metaResponse)
 }
 
 beforeEach(() => {
@@ -215,7 +215,7 @@ it('renders the exact variant image and signed values, rechecks Meta, authorizes
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } })
   expect(JSON.parse(String(init?.body))).toEqual({
     messaging_product: 'whatsapp', recipient_type: 'individual', to: '15550100100', type: 'template',
-    template: { name: 'confirmacion_con_imagen_v2', language: { code: 'es' }, components: [
+    template: { name: 'mokka_confirmacion_con_imagen_v2', language: { code: 'es' }, components: [
       { type: 'header', parameters: [{ type: 'image', image: { link: image } }] },
       { type: 'body', parameters: ['Ficticia', 'Caja', '38000 COP', 'Calle Ficticia, CO'].map(text => ({ type: 'text', text })) },
     ] },
@@ -223,6 +223,40 @@ it('renders the exact variant image and signed values, rechecks Meta, authorizes
   expect(rpc).toHaveBeenNthCalledWith(2, 'shopify_authorize_initial_confirmation', authorizeArgs)
   expect(rpc).toHaveBeenNthCalledWith(3, 'shopify_finish_initial_confirmation',
     { ...key, p_attempt_id: attempt, p_status: 'accepted', p_provider_message_id: 'wamid.fake' })
+})
+
+it('sends the verified legacy name only for the same saved ID, after a different prefixed ID', async () => {
+  const { db, rpc } = database()
+  providers({ meta: { ...approved, id: '987' } })
+  fetchMock.mockResolvedValueOnce(Response.json({ data: [{ ...approved, name: 'confirmacion_con_imagen_v2' }] }))
+    .mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid.legacy' }] }))
+  expect(await dispatchInitialConfirmations(db)).toEqual({ ...stats, accepted: 1 })
+  expect(new URL(String(fetchMock.mock.calls[4][0])).searchParams.get('name')).toBe('confirmacion_con_imagen_v2')
+  expect(JSON.parse(String(fetchMock.mock.calls[5][1]?.body)).template.name).toBe('confirmacion_con_imagen_v2')
+  expect(rpc).toHaveBeenNthCalledWith(2, 'shopify_authorize_initial_confirmation', authorizeArgs)
+  expect(fetchMock.mock.calls.filter(([url]) => url === messages)).toHaveLength(1)
+})
+
+it.each([
+  ['unavailable', new Response(null, { status: 503 })],
+  ['malformed', Response.json({ data: [{ ...approved, id: null }] })],
+  ['paused', Response.json({ data: [{ ...approved, status: 'PAUSED' }] })],
+])('does not authorize, send, or look up legacy when prefixed lookup is %s', async (_label, response) => {
+  const { db, rpc } = database()
+  providers({ metaResponse: response })
+  expect(await dispatchInitialConfirmations(db)).toMatchObject({ skipped: 1, accepted: 0 })
+  expect(rpc).toHaveBeenCalledTimes(1)
+  expect(fetchMock).toHaveBeenCalledTimes(4)
+  expect(fetchMock.mock.calls.filter(([url]) => url === messages)).toHaveLength(0)
+})
+
+it('does not authorize or send when neither name has the saved ID', async () => {
+  const { db, rpc } = database()
+  providers({ meta: { ...approved, id: '987' } })
+  fetchMock.mockResolvedValueOnce(Response.json({ data: [{ ...approved, id: '654', name: 'confirmacion_con_imagen_v2' }] }))
+  expect(await dispatchInitialConfirmations(db)).toEqual({ ...stats, skipped: 1 })
+  expect(rpc).toHaveBeenCalledTimes(1)
+  expect(fetchMock.mock.calls.filter(([url]) => url === messages)).toHaveLength(0)
 })
 
 it.each([
@@ -248,7 +282,7 @@ it.each([
 it.each([
   [{ url: image.replace('.jpg', '.webp') }, 2], [{ mime: 'image/gif' }, 3],
   [{ url: 'https://elsewhere.example.test/private.jpg', fallbackUrl: 'https://elsewhere.example.test/product.jpg' }, 2],
-  [{ meta: { ...approved, id: '987' } }, 4], [{ meta: { ...approved, status: 'PAUSED' } }, 4],
+  [{ meta: { ...approved, status: 'PAUSED' } }, 4],
 ] as const)('skips unsuitable images or templates %j before authorization', async (provider, calls) => {
   const { db, rpc } = database()
   providers(provider)

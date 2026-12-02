@@ -1,6 +1,6 @@
 # Install the order confirmation preset
 
-From the template manager, issue a same-origin `POST /api/whatsapp/templates/install` with the normal admin session and no request body. It installs only `confirmacion_con_imagen_v2` (`es`, `UTILITY`) on the signed-in workspace's connected WhatsApp Business Account (WABA). It uploads a bundled synthetic image for review, never sends messages, and does not use the manual editor. A new submission requires `META_APP_ID` and is disabled under `WHATSAPP_TEMPLATES_DRY_RUN`.
+From the template manager, issue a same-origin `POST /api/whatsapp/templates/install` with the normal admin session and no request body. It installs only `mokka_confirmacion_con_imagen_v2` (`es`, `UTILITY`) on the signed-in workspace's connected WhatsApp Business Account (WABA). It uploads a bundled synthetic image for review, never sends messages, and does not use the manual editor. A new submission requires `META_APP_ID` and is disabled under `WHATSAPP_TEMPLATES_DRY_RUN`.
 
 | HTTP | Result for the UI |
 | --- | --- |
